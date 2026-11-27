@@ -17,6 +17,14 @@ Definitions (src/lib/telemetry/race-analysis.ts implements the same):
   and tyre life goes up by 0 or 1 (a false change, e.g. every lap behind
   the safety car). UNKNOWN matches any compound. A stint's compound is its
   most common known one. A pit stop's lap is the in-lap: the stint's last.
+- Track status: runs of equal status along the winner's trace. A window's
+  flag is the most serious status overlapping it (red > SC > VSC > yellow >
+  green; 4 SC, 5 red, 6/7 VSC, 2 yellow). The field's lap L runs between the
+  first crossings of L-1 and L.
+- Slow lap: over 107% of the median of the driver's clean laps in the same
+  stint (conditions and tyres change between stints); clean = lap 2+, not an
+  in- or out-lap, own window green or yellow. A stint without clean laps
+  uses all the driver's clean laps.
 
 Only real samples are kept: the two either side of every label change and
 lap-1/finish boundary or tyre change, the first and last, and every 200th, so the fixture
@@ -41,6 +49,20 @@ SESSIONS = [
     "f1_2026_rd6_r",  # Monaco, FastF1: broken position column
 ]
 EDGE_LAP_FACTOR = 2.0
+SLOW_FACTOR = 1.07
+RANK = {"green": 0, "yellow": 1, "vsc": 2, "sc": 3, "red": 4}
+FLAG = {2: "yellow", 4: "sc", 5: "red", 6: "vsc", 7: "vsc"}
+
+
+def timeline(t, status):
+    i = np.r_[0, np.flatnonzero(np.diff(status) != 0) + 1]
+    ends = np.r_[t[i[1:]], t[-1]]
+    return [(float(t[a]), float(b), int(status[a])) for a, b in zip(i, ends)]
+
+
+def window_flag(segs, a, b):
+    flags = [FLAG.get(st, "green") for s0, s1, st in segs if s0 < b and s1 > a]
+    return max(flags, key=RANK.get, default="green")
 
 
 def relabel(t, lap, valid, last):
@@ -123,10 +145,12 @@ def main():
     sessions = []
     for base in SESSIONS:
         year = base.split("_")[1]
-        df = pd.read_parquet(f"static/data/{year}/{base}.parquet", columns=["session_time", "driver_number", "lap_number", "stint", "compound", "tyre_life"])
+        df = pd.read_parquet(f"static/data/{year}/{base}.parquet", columns=["session_time", "driver_number", "lap_number", "stint", "compound", "tyre_life", "track_status"])
         meta = json.load(open(f"static/data/{year}/{base}.json"))
         results = {str(r["driver"]): r for r in meta["session_results"]}
         drivers, all_ends, times, all_stints = [], {}, {}, {}
+        winner = str(int(next(r["driver"] for r in meta["session_results"] if float(r["position"]) == 1)))
+        segs = None
         compounds = sorted(df.compound.astype(str).unique())
         errs = []
         for dn, g in df.groupby("driver_number", sort=False):
@@ -144,6 +168,9 @@ def main():
             co = g.compound.astype(str).to_numpy()
             tl = g.tyre_life.to_numpy(int)
             code = np.array([compounds.index(c) for c in co])
+            ts = g.track_status.to_numpy(int)
+            if dn == winner:
+                segs = timeline(t, ts)
             all_stints[dn] = tyre_stints(lap, st, co, tl, max(ends, default=0))
             official = {v["lap_number"]: v["lap_time"] for v in valid if v.get("lap_time") is not None}
             lt = {}
@@ -156,7 +183,7 @@ def main():
                     lt[L] = [round(ends[L] - ends[L - 1], 3), "crossing"]
             times[dn] = lt
             bounds = [v["lap_start_time"] for v in valid if v.get("lap_start_time") is not None]
-            keep = keep_mask(t, lap, raw, bounds + [v["lap_start_time"] + v["lap_time"] for v in valid if v.get("lap_start_time") is not None], (st, code, tl))
+            keep = keep_mask(t, lap, raw, bounds + [v["lap_start_time"] + v["lap_time"] for v in valid if v.get("lap_start_time") is not None], (st, code, tl, ts))
             drivers.append({
                 "driver": dn,
                 "abbr": d.get("abbreviation", dn),
@@ -166,6 +193,7 @@ def main():
                 "stint": [int(x) for x in st[keep]],
                 "compound": [int(x) for x in code[keep]],
                 "tyre_life": [int(x) for x in tl[keep]],
+                "track_status": [int(x) for x in ts[keep]],
             })
         n = max((max(e, default=0) for e in all_ends.values()), default=0)
         order, gaps = [[]], {dn: [None] * (n + 1) for dn in all_ends}
@@ -174,6 +202,25 @@ def main():
             order.append([dn for _, dn in done])
             for tl, dn in done:
                 gaps[dn][L] = round(tl - done[0][0], 3)
+        first = lambda L: min((e[L] for e in all_ends.values() if L in e), default=None)
+        flags = ["green"] + [
+            window_flag(segs, first(L - 1), first(L)) if first(L - 1) is not None and first(L) is not None else "green"
+            for L in range(1, n + 1)
+        ]
+        slow = {}
+        for dn, lt in times.items():
+            e = all_ends[dn]
+            pits = {l + k for x in all_stints[dn][:-1] for l in [x["last"]] for k in (0, 1)}
+            clean = {L: v[0] for L, v in lt.items() if L >= 2 and L not in pits and L in e and L - 1 in e
+                     and window_flag(segs, e[L - 1], e[L]) in ("green", "yellow")}
+            overall = float(np.median(list(clean.values()))) if clean else None
+            slow[dn] = []
+            for x in all_stints[dn]:
+                ref = [v for L, v in clean.items() if x["first"] <= L <= x["last"]]
+                med = float(np.median(ref)) if ref else overall
+                slow[dn] += [L for L, v in lt.items() if x["first"] <= L <= x["last"] and med is not None and v[0] > SLOW_FACTOR * med]
+        has_status = any(st != 1 for _, _, st in segs)
+        print(f"  status data {has_status}; flags", {f: flags.count(f) for f in RANK if f in flags}, "; slow laps", sum(map(len, slow.values())), "of", sum(map(len, times.values())))
         by_road = sorted(all_ends, key=lambda dn: (-max((l for l in all_ends[dn] if l >= 1), default=0), all_ends[dn].get(max(all_ends[dn], default=0), 0)))
         classified = [str(r["driver"]) for r in sorted(meta["session_results"], key=lambda r: float(r["position"]))]
         abbr = {x["driver"]: x["abbr"] for x in drivers}
@@ -191,6 +238,9 @@ def main():
             "drivers": drivers,
             "expected": {
                 "stints": all_stints,
+                "has_status": has_status,
+                "flags": flags,
+                "slow": slow,
                 "ends": {dn: {str(l): round(float(v), 3) for l, v in sorted(e.items())} for dn, e in all_ends.items()},
                 "lap_times": {dn: {str(l): v for l, v in lt.items()} for dn, lt in times.items()},
                 "order": order,

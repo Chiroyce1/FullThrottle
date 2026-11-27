@@ -20,6 +20,7 @@ import { applyDynamicNeighborGaps, estimateLapLengthMeters } from "$lib/telemetr
 import { downsampleTraces } from "$lib/telemetry/downsample";
 import { classifiedLaps, raceLaps, relabelLaps } from "$lib/telemetry/race-laps";
 import { getParquetRuntime } from "$lib/parquet";
+import { statusTimeline } from "$lib/telemetry/track-status";
 
 export interface LoadBenchmark {
 	fetchMs: number;
@@ -347,7 +348,7 @@ export class TelemetryEngine {
 
 			const timelineId = winner || (this.uniqueDrivers[0] ?? "");
 			if (timelineId && downsampledGrouped[timelineId]) {
-				this.trackStatusTimeline = this.buildStatusTimeline(
+				this.trackStatusTimeline = statusTimeline(
 					downsampledGrouped[timelineId],
 				);
 			}
@@ -747,30 +748,6 @@ export class TelemetryEngine {
 		});
 
 		return stints;
-	}
-
-	private buildStatusTimeline(trace: TelemetryRow[]): TrackStatusSegment[] {
-		if (trace.length === 0) return [];
-
-		const segments: TrackStatusSegment[] = [];
-		let status = trace[0].track_status ?? 1;
-		let start = trace[0].session_time ?? 0;
-
-		for (let i = 1; i < trace.length; i++) {
-			const s = trace[i].track_status ?? 1;
-			if (s !== status) {
-				segments.push({ start, end: trace[i].session_time, status });
-				status = s;
-				start = trace[i].session_time;
-			}
-		}
-
-		segments.push({
-			start,
-			end: trace[trace.length - 1]?.session_time ?? start,
-			status,
-		});
-		return segments;
 	}
 
 	private buildFirstValidCoordinateIndex(

@@ -1,6 +1,7 @@
 import type { RaceRow } from "$lib/parquet";
-import type { CompoundType, TelemetryMeta } from "$lib/types";
+import type { CompoundType, TelemetryMeta, TrackStatusSegment } from "$lib/types";
 import { classifiedLaps, relabelLaps } from "./race-laps";
+import { statusTimeline, windowFlag, type LapFlag } from "./track-status";
 
 /** Per driver: ends[L] is when lap L was completed; ends[0] is lap 1's start. */
 export type LapEnds = Record<string, (number | null)[]>;
@@ -175,4 +176,81 @@ export function stints(traces: Map<string, RaceRow[]>, ends: LapEnds): Record<st
 /** Pit stops by in-lap: the last lap of every stint but the final one. */
 export function pitLaps(driverStints: Stint[]): number[] {
 	return driverStints.slice(0, -1).map((s) => s.lastLap);
+}
+
+/** Track status along the winner's trace (or the longest, if there is no winner). */
+export function raceTimeline(traces: Map<string, RaceRow[]>, meta: TelemetryMeta): TrackStatusSegment[] {
+	const winner = meta.session_results?.find((r) => Number(r.position) === 1)?.driver;
+	let trace = winner ? traces.get(winner) : undefined;
+	if (!trace) for (const t of traces.values()) if (!trace || t.length > trace.length) trace = t;
+	return statusTimeline(trace ?? []);
+}
+
+const firstEnd = (ends: LapEnds, lap: number) => {
+	let min: number | null = null;
+	for (const e of Object.values(ends)) {
+		const t = e[lap];
+		if (t != null && (min === null || t < min)) min = t;
+	}
+	return min;
+};
+
+/** flags[L]: the most serious flag during the leader's lap L. */
+export function fieldLapFlags(timeline: TrackStatusSegment[], ends: LapEnds): LapFlag[] {
+	const flags: LapFlag[] = ["green"];
+	for (let lap = 1; lap <= lapCount(ends); lap++) {
+		const start = firstEnd(ends, lap - 1);
+		const end = firstEnd(ends, lap);
+		flags.push(start != null && end != null ? windowFlag(timeline, start, end) : "green");
+	}
+	return flags;
+}
+
+const SLOW_FACTOR = 1.07;
+
+function median(values: number[]): number | null {
+	if (values.length === 0) return null;
+	const v = [...values].sort((a, b) => a - b);
+	const mid = v.length >> 1;
+	return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+}
+
+/**
+ * slow[id][L]: lap L took over 107% of the median of the driver's clean laps in
+ * the same stint (lap 2 on, no SC/VSC/red, not an in- or out-lap). A stint
+ * without clean laps uses all the driver's clean laps.
+ */
+export function slowLaps(
+	times: Record<string, (LapTime | null)[]>,
+	ends: LapEnds,
+	timeline: TrackStatusSegment[],
+	driverStints: Record<string, Stint[]>,
+): Record<string, boolean[]> {
+	const out: Record<string, boolean[]> = {};
+	for (const [id, laps] of Object.entries(times)) {
+		const e = ends[id] ?? [];
+		const list = driverStints[id] ?? [];
+		const pits = new Set(pitLaps(list).flatMap((l) => [l, l + 1]));
+		const clean = new Map<number, number>();
+		laps.forEach((t, lap) => {
+			const start = e[lap - 1];
+			const end = e[lap];
+			if (!t || lap < 2 || pits.has(lap) || start == null || end == null) return;
+			const flag = windowFlag(timeline, start, end);
+			if (flag === "green" || flag === "yellow") clean.set(lap, t.time);
+		});
+		const overall = median([...clean.values()]);
+		const slow = laps.map(() => false);
+		for (const s of list) {
+			const ref = median([...clean].filter(([lap]) => lap >= s.firstLap && lap <= s.lastLap).map(([, t]) => t));
+			const limit = ref ?? overall;
+			if (limit === null) continue;
+			for (let lap = s.firstLap; lap <= s.lastLap; lap++) {
+				const t = laps[lap];
+				if (t && t.time > SLOW_FACTOR * limit) slow[lap] = true;
+			}
+		}
+		out[id] = slow;
+	}
+	return out;
 }

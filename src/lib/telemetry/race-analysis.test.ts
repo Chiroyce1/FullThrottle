@@ -11,15 +11,19 @@ import type { RaceRow } from "$lib/parquet";
 import type { ClassificationEntry, CompoundType, TelemetryMeta, ValidLap } from "$lib/types";
 import {
 	driverTraces,
+	fieldLapFlags,
 	gapToLeader,
 	lapCrossings,
 	lapTimes,
 	pitLaps,
+	raceTimeline,
 	runningOrder,
+	slowLaps,
 	stints,
 	type LapEnds,
 	type Stint,
 } from "./race-analysis";
+import { hasTrackStatus } from "./track-status";
 
 interface Session {
 	session: string;
@@ -35,8 +39,12 @@ interface Session {
 		stint: number[];
 		compound: number[];
 		tyre_life: number[];
+		track_status: number[];
 	}[];
 	expected: {
+		has_status: boolean;
+		flags: string[];
+		slow: Record<string, number[]>;
 		stints: Record<string, { first: number; last: number; life: number; compound: string }[]>;
 		ends: Record<string, Record<string, number>>;
 		lap_times: Record<string, Record<string, [number, string]>>;
@@ -71,6 +79,7 @@ function rows(s: Session): RaceRow[] {
 					stint: d.stint[i],
 					compound: s.compounds[d.compound[i]],
 					tyre_life: d.tyre_life[i],
+					track_status: d.track_status[i],
 				}) as RaceRow,
 		),
 	);
@@ -80,11 +89,16 @@ const analysed = new Map(
 	sessions.map((s) => {
 		const traces = driverTraces(rows(s), meta(s));
 		const ends = lapCrossings(traces, meta(s));
-		return [s.session, { ends, stints: stints(traces, ends) }];
+		const driverStints = stints(traces, ends);
+		const timeline = raceTimeline(traces, meta(s));
+		const slow = slowLaps(lapTimes(meta(s), ends), ends, timeline, driverStints);
+		return [s.session, { ends, stints: driverStints, timeline, slow }];
 	}),
 );
 const ends = (s: Session): LapEnds => analysed.get(s.session)!.ends;
 const stintsOf = (s: Session): Record<string, Stint[]> => analysed.get(s.session)!.stints;
+const timelineOf = (s: Session) => analysed.get(s.session)!.timeline;
+const slowOf = (s: Session) => analysed.get(s.session)!.slow;
 const byName = (name: string) => sessions.find((s) => s.session === name)!;
 const abbr = (s: Session, id: string) => s.drivers.find((d) => d.driver === id)!.abbr;
 
@@ -141,6 +155,15 @@ describe("race analysis on real races", () => {
 					life: x.startLife,
 					compound: x.compound,
 				}));
+				expect(got, abbr(s, id)).toEqual(expected);
+			}
+		});
+
+		it(`${s.session}: lap flags and slow laps match numpy`, () => {
+			expect(hasTrackStatus(timelineOf(s))).toBe(s.expected.has_status);
+			expect(fieldLapFlags(timelineOf(s), ends(s))).toEqual(s.expected.flags);
+			for (const [id, expected] of Object.entries(s.expected.slow)) {
+				const got = slowOf(s)[id].flatMap((slow, lap) => (slow ? [lap] : []));
 				expect(got, abbr(s, id)).toEqual(expected);
 			}
 		});
@@ -229,5 +252,22 @@ describe("race analysis on real races", () => {
 			["HARD", 35, 44],
 			["INTERMEDIATE", 45, 57],
 		]);
+	});
+
+	it("flags Canada 2025's safety-car finish and Monaco 2026's red flag", () => {
+		const canada = fieldLapFlags(timelineOf(byName("f1_2025_rd10_r")), ends(byName("f1_2025_rd10_r")));
+		expect(canada.slice(67, 71)).toEqual(["sc", "sc", "sc", "sc"]);
+		expect(fieldLapFlags(timelineOf(byName("f1_2026_rd6_r")), ends(byName("f1_2026_rd6_r")))).toContain("red");
+	});
+
+	it("reports Brazil 2026 as having no track status data", () => {
+		expect(hasTrackStatus(timelineOf(byName("f1_2026_rd20_r")))).toBe(false);
+	});
+
+	it("hides Brazil 2026's pit laps but not its intermediate stint", () => {
+		const s = byName("f1_2026_rd20_r");
+		const slow = slowOf(s)["1"];
+		expect(slow[16] || slow[17]).toBe(true);
+		expect(slow.slice(2, 15).some(Boolean)).toBe(false);
 	});
 });
