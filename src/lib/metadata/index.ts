@@ -41,3 +41,19 @@ export function findSessionMeta(
 		sessionLabel: s.label,
 	};
 }
+
+/** A session's metadata.json entry, for page titles. Null if it can't be found. */
+export async function loadSessionMeta(
+	fetch: typeof globalThis.fetch,
+	{ year, round, session }: { year: string; round: string; session: string },
+): Promise<ReplaySessionMeta | null> {
+	try {
+		const res = await fetch("/metadata.json");
+		if (!res.ok) return null;
+		const data = (await res.json()) as { years: YearEntry[] };
+		return findSessionMeta(data.years, year, round, session);
+	} catch (e) {
+		console.error("Failed to fetch metadata.json:", e);
+		return null;
+	}
+}
