@@ -53,7 +53,7 @@
 		{
 			title: "Race analysis",
 			desc: "Lap-by-lap pace for the whole field, broken down by tyre stint.",
-			live: false,
+			live: true,
 		},
 	] as const;
 </script>

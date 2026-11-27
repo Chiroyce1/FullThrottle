@@ -49,6 +49,7 @@
     onZoom,
     hoverX,
     onHover,
+    onClick,
     highlights = [],
     highlightOpacity = 0.15,
     height = 120,
@@ -79,6 +80,8 @@
     onZoom: (xDomain: [number, number] | null) => void;
     hoverX?: number | null;
     onHover?: (x: number | null) => void;
+    /** A click (no drag) at x. */
+    onClick?: (x: number) => void;
     highlights?: ChartHighlight[];
     highlightOpacity?: number;
     height?: number;
@@ -260,7 +263,7 @@
     const h = Math.abs(dragCurY - dragStartY);
 
     if (w < 6) {
-      // Tiny drag = just a click, ignore
+      onClick?.(xScale.invert(dragStartX));
       return;
     }
 
@@ -304,7 +307,10 @@
     const w = Math.abs(dragCurX - dragStartX);
     const h = Math.abs(dragCurY - dragStartY);
 
-    if (w < 6) return;
+    if (w < 6) {
+      onClick?.(xScale.invert(dragStartX));
+      return;
+    }
 
     const x1 = Math.min(dragStartX, dragCurX);
     const x2 = Math.max(dragStartX, dragCurX);

@@ -6,6 +6,7 @@
 	import { LoadingState, Notice } from "$lib/components/app";
 	import RaceChart from "$lib/components/race/RaceChart.svelte";
 	import RaceClassification from "$lib/components/race/RaceClassification.svelte";
+	import RacePicker from "$lib/components/race/RacePicker.svelte";
 	import { RaceView } from "$lib/race/race-view.svelte";
 
 	let { data }: { data: PageData } = $props();
@@ -28,6 +29,12 @@
 	</AppHeader>
 
 	<main class="flex flex-1 flex-col gap-3 p-3">
+		<RacePicker
+			years={data.years}
+			year={page.params.year ?? ""}
+			round={page.params.round ?? ""}
+			session={page.params.session?.toLowerCase() ?? ""}
+		/>
 		{#if view.telemetryIssue}
 			<Notice class="rounded-md border">
 				{view.telemetryIssue.message ||

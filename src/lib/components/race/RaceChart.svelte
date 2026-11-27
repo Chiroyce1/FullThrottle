@@ -45,8 +45,14 @@
 					{/if}
 				</span>
 			{/each}
+			{#if view.readout.lap > 0 && view.selected.length > 0}
+				<span class="ml-auto flex shrink-0 items-center gap-3">
+					<a href={view.replayUrl(view.readout.lap)} class="hover:text-foreground">Replay lap {view.readout.lap}</a>
+					<a href={view.telemetryUrl(view.readout.lap)} class="hover:text-foreground">Telemetry</a>
+				</span>
+			{/if}
 		{:else}
-			<span>Hover the chart for lap details. Click a driver to compare.</span>
+			<span>Hover for lap details, click to pin a lap. Click a driver to compare.</span>
 		{/if}
 	</div>
 
@@ -64,6 +70,7 @@
 				onZoom={(d) => (view.xDomain = d)}
 				hoverX={view.hoverLap}
 				onHover={view.setHover}
+				onClick={view.pin}
 				highlights={view.highlights}
 				highlightOpacity={0.06}
 				yDomain={view.yDomain}

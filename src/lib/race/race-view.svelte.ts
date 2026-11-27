@@ -123,6 +123,8 @@ export class RaceView {
 	selected = $state<string[]>([]);
 	showSlow = $state(false);
 	hoverLap = $state<number | null>(null);
+	/** A clicked lap: the readout keeps it, with links to replay and telemetry. */
+	pinnedLap = $state<number | null>(null);
 	xDomain = $state<[number, number] | null>(null);
 
 	constructor(params: () => RaceParams) {
@@ -158,6 +160,7 @@ export class RaceView {
 			this.analysis = analysis;
 			this.selected = this.drivers.slice(0, 3).map((d) => d.id);
 			this.xDomain = null;
+			this.pinnedLap = null;
 		} catch (e) {
 			if (token !== this.#token) return;
 			console.error("Race analysis failed to load", e);
@@ -215,8 +218,34 @@ export class RaceView {
 		this.selected = this.selected.includes(id) ? this.selected.filter((x) => x !== id) : [...this.selected, id];
 	};
 
+	#lapAt = (x: number) => Math.min(this.laps, Math.max(0, Math.round(x)));
+
 	setHover = (x: number | null) => {
-		this.hoverLap = x === null ? null : Math.min(this.laps, Math.max(0, Math.round(x)));
+		this.hoverLap = x === null ? null : this.#lapAt(x);
+	};
+
+	pin = (x: number) => {
+		const lap = this.#lapAt(x);
+		this.pinnedLap = lap === this.pinnedLap || lap === 0 ? null : lap;
+	};
+
+	/** Replay from the start of the first selected driver's lap. */
+	replayUrl = (lap: number): string => {
+		const { year, round, session } = this.#params();
+		const driver = this.selected[0];
+		return `/replay/${year}/${round}/${session}?lap=${lap}${driver ? `&driver=${driver}` : ""}`;
+	};
+
+	/** The selected drivers' lap (up to four) in the telemetry comparison. */
+	telemetryUrl = (lap: number): string => {
+		const { year, round, session } = this.#params();
+		const code = normalizeReplaySessionCode(session ?? "");
+		const slots = this.selected
+			.slice(0, 4)
+			.map((id) => this.drivers.find((d) => d.id === id)?.abbr)
+			.filter(Boolean)
+			.map((abbr) => `${year}~${round}~${code}~${abbr}~${lap}`);
+		return `/telemetry?s=${slots.join(",")}`;
 	};
 
 	#value(id: string, lap: number, includeSlow = this.showSlow): number {
@@ -306,7 +335,7 @@ export class RaceView {
 
 	/** The hovered lap's flag and each selected driver's value and tyre. */
 	readonly readout = $derived.by(() => {
-		const lap = this.hoverLap;
+		const lap = this.hoverLap ?? this.pinnedLap;
 		if (lap === null || !this.analysis) return null;
 		const flag = FLAG_LABEL[this.analysis.flags[lap]];
 		const rows = this.selected.flatMap((id) => {

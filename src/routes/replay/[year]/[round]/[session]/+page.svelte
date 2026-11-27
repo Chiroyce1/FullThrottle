@@ -17,7 +17,10 @@
 
 	let { data }: { data: PageData } = $props();
 
-	const view = new ReplayView(() => page.params);
+	const view = new ReplayView(
+		() => page.params,
+		() => page.url.searchParams,
+	);
 	const engine = view.engine;
 
 	if (typeof window !== "undefined") {
