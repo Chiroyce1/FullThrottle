@@ -16,8 +16,9 @@ import pandas as pd
 
 from utils import get_processed_sessions
 from schedule_utils import started_rounds
-from openf1.constants import OPENF1_BASE, JOLPICA_BASE, TYPE_MAP, ESSENTIAL_COLUMNS, get_session_code
+from openf1.constants import OPENF1_BASE, TYPE_MAP, ESSENTIAL_COLUMNS, get_session_code
 from openf1.client import OpenF1Client
+from enrichments.official import fetch_official_results
 from openf1.meeting import fetch_meeting_and_sessions, fetch_year_schedule
 from openf1.telemetry import build_driver_telemetry, build_track_status_timeline
 from openf1.formatter import (
@@ -84,18 +85,8 @@ def ingest_session(
     race_control_raw = client.get(f"{OPENF1_BASE}/race_control", params={"session_key": session_key}) or []
     track_status_df = build_track_status_timeline(race_control_raw, session_start)
 
-    # 3. Fetch Jolpica Ergast Results for official session classifications
-    jolpica_results = []
-    endpoint_code = "results" if session_code == "r" else "qualifying" if session_code == "q" else "sprint" if session_code == "s" else None
-    if endpoint_code:
-        try:
-            j_resp = client.get(f"{JOLPICA_BASE}/{year}/{round_id}/{endpoint_code}.json")
-            if j_resp and "MRData" in j_resp and "RaceTable" in j_resp["MRData"] and j_resp["MRData"]["RaceTable"]["Races"]:
-                race_node = j_resp["MRData"]["RaceTable"]["Races"][0]
-                res_key = "Results" if "Results" in race_node else "QualifyingResults" if "QualifyingResults" in race_node else "SprintResults"
-                jolpica_results = race_node.get(res_key, [])
-        except Exception as e:
-            print(f"Jolpica Ergast query failed: {e}")
+    # 3. Official classification (Jolpica); empty until published, backfill retries.
+    jolpica_results = fetch_official_results(client, year, round_id, session_code)
 
     results_by_num = {str(r.get("number")): r for r in jolpica_results}
 
