@@ -1,4 +1,4 @@
-"""Builds race.json.gz: real race samples and independently computed lap crossings.
+"""Builds race.json.gz: real race samples and independently computed race analysis.
 
 Definitions (src/lib/telemetry/race-analysis.ts implements the same):
 - Samples are relabelled first (see tests/fixtures/laps/build.py).
@@ -11,9 +11,15 @@ Definitions (src/lib/telemetry/race-analysis.ts implements the same):
 - Lap time: the official one (valid_laps) when present, else from crossings.
 - Running order at lap L: drivers who completed L, by when. Gap to leader:
   time behind the first driver to complete L.
+- Tyres: stint, compound and tyre life are per-lap values (they change only
+  at lap starts), read at each completed lap's first sample. A new stint
+  starts where stint or compound changes, unless the compound is the same
+  and tyre life goes up by 0 or 1 (a false change, e.g. every lap behind
+  the safety car). UNKNOWN matches any compound. A stint's compound is its
+  most common known one. A pit stop's lap is the in-lap: the stint's last.
 
 Only real samples are kept: the two either side of every label change and
-lap-1/finish boundary, the first and last, and every 200th, so the fixture
+lap-1/finish boundary or tyre change, the first and last, and every 200th, so the fixture
 stays small. Expected values come from the full data.
 
 Usage (from the repo root):
@@ -73,11 +79,38 @@ def crossings(t, lap, last):
     return ends
 
 
-def keep_mask(t, lap, raw, bounds):
+def tyre_stints(lap, st, co, tl, n):
+    first = {}
+    for i in np.r_[0, np.flatnonzero(np.diff(lap) != 0) + 1]:
+        first.setdefault(int(lap[i]), i)
+    out, prev = [], None
+    for L in range(1, n + 1):
+        i = first.get(L, prev)
+        if i is None:
+            continue
+        cur = (int(st[i]), co[i], int(tl[i]))
+        if out and prev is not None:
+            ps, pc, pt = int(st[prev]), co[prev], int(tl[prev])
+            same = pc == cur[1] or "UNKNOWN" in (pc, cur[1])
+            if (cur[0] != ps or cur[1] != pc) and not (same and 0 <= cur[2] - pt <= 1):
+                out.append({"first": L, "last": L, "life": cur[2], "laps": []})
+        if not out:
+            out.append({"first": L, "last": L, "life": cur[2], "laps": []})
+        out[-1]["last"] = L
+        out[-1]["laps"].append(cur[1])
+        prev = i
+    for x in out:
+        known = [c for c in x.pop("laps") if c != "UNKNOWN"]
+        # most common, ties to the first seen
+        x["compound"] = max(dict.fromkeys(known), key=known.count) if known else "UNKNOWN"
+    return out
+
+
+def keep_mask(t, lap, raw, bounds, tyres):
     keep = np.zeros(len(t), bool)
     keep[[0, -1]] = True
     keep[::200] = True
-    for arr in (lap, raw):
+    for arr in (lap, raw, *tyres):
         i = np.flatnonzero(np.diff(arr) != 0)
         keep[i] = keep[i + 1] = True
     for b in bounds:
@@ -90,10 +123,11 @@ def main():
     sessions = []
     for base in SESSIONS:
         year = base.split("_")[1]
-        df = pd.read_parquet(f"static/data/{year}/{base}.parquet", columns=["session_time", "driver_number", "lap_number"])
+        df = pd.read_parquet(f"static/data/{year}/{base}.parquet", columns=["session_time", "driver_number", "lap_number", "stint", "compound", "tyre_life"])
         meta = json.load(open(f"static/data/{year}/{base}.json"))
         results = {str(r["driver"]): r for r in meta["session_results"]}
-        drivers, all_ends, times = [], {}, {}
+        drivers, all_ends, times, all_stints = [], {}, {}, {}
+        compounds = sorted(df.compound.astype(str).unique())
         errs = []
         for dn, g in df.groupby("driver_number", sort=False):
             dn = str(int(dn))
@@ -106,6 +140,11 @@ def main():
             lap = relabel(t, raw, valid, last)
             ends = crossings(t, lap, last)
             all_ends[dn] = ends
+            st = g.stint.to_numpy(int)
+            co = g.compound.astype(str).to_numpy()
+            tl = g.tyre_life.to_numpy(int)
+            code = np.array([compounds.index(c) for c in co])
+            all_stints[dn] = tyre_stints(lap, st, co, tl, max(ends, default=0))
             official = {v["lap_number"]: v["lap_time"] for v in valid if v.get("lap_time") is not None}
             lt = {}
             for L in range(1, max(ends, default=0) + 1):
@@ -117,13 +156,16 @@ def main():
                     lt[L] = [round(ends[L] - ends[L - 1], 3), "crossing"]
             times[dn] = lt
             bounds = [v["lap_start_time"] for v in valid if v.get("lap_start_time") is not None]
-            keep = keep_mask(t, lap, raw, bounds + [v["lap_start_time"] + v["lap_time"] for v in valid if v.get("lap_start_time") is not None])
+            keep = keep_mask(t, lap, raw, bounds + [v["lap_start_time"] + v["lap_time"] for v in valid if v.get("lap_start_time") is not None], (st, code, tl))
             drivers.append({
                 "driver": dn,
                 "abbr": d.get("abbreviation", dn),
                 "valid_laps": valid,
                 "session_time": [round(float(x), 3) for x in t[keep]],
                 "lap_number": [int(x) for x in raw[keep]],
+                "stint": [int(x) for x in st[keep]],
+                "compound": [int(x) for x in code[keep]],
+                "tyre_life": [int(x) for x in tl[keep]],
             })
         n = max((max(e, default=0) for e in all_ends.values()), default=0)
         order, gaps = [[]], {dn: [None] * (n + 1) for dn in all_ends}
@@ -139,12 +181,16 @@ def main():
         print(f"{base}: {n} laps, crossing vs official |err| median {np.median(e):.3f} p95 {np.percentile(e, 95):.3f} max {e.max():.3f} (n={len(e)})")
         print("  by road:   ", " ".join(abbr[x] for x in by_road))
         print("  classified:", " ".join(abbr.get(x, x) for x in classified if x in abbr))
+        for dn in list(all_stints)[:3] + [x for x in all_stints if len(all_stints[x]) > 4]:
+            print(f"  {abbr[dn]} stints:", " ".join(f"{x['compound'][:1]}{x['first']}-{x['last']}({x['life']})" for x in all_stints[dn]))
         sessions.append({
             "session": base,
             "session_info": {"session_name": meta["session_info"]["session_name"]},
             "session_results": [{k: r.get(k) for k in ("driver", "position", "laps", "status")} for r in meta["session_results"]],
+            "compounds": compounds,
             "drivers": drivers,
             "expected": {
+                "stints": all_stints,
                 "ends": {dn: {str(l): round(float(v), 3) for l, v in sorted(e.items())} for dn, e in all_ends.items()},
                 "lap_times": {dn: {str(l): v for l, v in lt.items()} for dn, lt in times.items()},
                 "order": order,

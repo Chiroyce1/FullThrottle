@@ -1,5 +1,5 @@
 /**
- * Lap crossings on real races only. tests/fixtures/race/race.json.gz holds
+ * Race analysis on real races only. tests/fixtures/race/race.json.gz holds
  * real samples from Canada 2025, Australia 2025, Monaco 2026 (FastF1) and
  * Brazil 2026 (OpenF1), with expectations computed in numpy from the full
  * data by tests/fixtures/race/build.py. Rebuild it with that script.
@@ -8,21 +8,36 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { RaceRow } from "$lib/parquet";
-import type { ClassificationEntry, TelemetryMeta, ValidLap } from "$lib/types";
-import { gapToLeader, lapCrossings, lapTimes, runningOrder, type LapEnds } from "./race-analysis";
+import type { ClassificationEntry, CompoundType, TelemetryMeta, ValidLap } from "$lib/types";
+import {
+	driverTraces,
+	gapToLeader,
+	lapCrossings,
+	lapTimes,
+	pitLaps,
+	runningOrder,
+	stints,
+	type LapEnds,
+	type Stint,
+} from "./race-analysis";
 
 interface Session {
 	session: string;
 	session_info: { session_name: string };
 	session_results: ClassificationEntry[];
+	compounds: CompoundType[];
 	drivers: {
 		driver: string;
 		abbr: string;
 		valid_laps: ValidLap[];
 		session_time: number[];
 		lap_number: number[];
+		stint: number[];
+		compound: number[];
+		tyre_life: number[];
 	}[];
 	expected: {
+		stints: Record<string, { first: number; last: number; life: number; compound: string }[]>;
 		ends: Record<string, Record<string, number>>;
 		lap_times: Record<string, Record<string, [number, string]>>;
 		order: string[][];
@@ -53,13 +68,23 @@ function rows(s: Session): RaceRow[] {
 					session_time: t,
 					driver_number: Number(d.driver),
 					lap_number: d.lap_number[i],
+					stint: d.stint[i],
+					compound: s.compounds[d.compound[i]],
+					tyre_life: d.tyre_life[i],
 				}) as RaceRow,
 		),
 	);
 }
 
-const analysed = new Map(sessions.map((s) => [s.session, lapCrossings(rows(s), meta(s))]));
-const ends = (s: Session): LapEnds => analysed.get(s.session)!;
+const analysed = new Map(
+	sessions.map((s) => {
+		const traces = driverTraces(rows(s), meta(s));
+		const ends = lapCrossings(traces, meta(s));
+		return [s.session, { ends, stints: stints(traces, ends) }];
+	}),
+);
+const ends = (s: Session): LapEnds => analysed.get(s.session)!.ends;
+const stintsOf = (s: Session): Record<string, Stint[]> => analysed.get(s.session)!.stints;
 const byName = (name: string) => sessions.find((s) => s.session === name)!;
 const abbr = (s: Session, id: string) => s.drivers.find((d) => d.driver === id)!.abbr;
 
@@ -105,6 +130,18 @@ describe("race analysis on real races", () => {
 					if (g == null) expect(gaps[id][lap], `${abbr(s, id)} lap ${lap}`).toBeNull();
 					else expect(gaps[id][lap], `${abbr(s, id)} lap ${lap}`).toBeCloseTo(g, 2);
 				});
+			}
+		});
+
+		it(`${s.session}: tyre stints match numpy`, () => {
+			for (const [id, expected] of Object.entries(s.expected.stints)) {
+				const got = stintsOf(s)[id].map((x) => ({
+					first: x.firstLap,
+					last: x.lastLap,
+					life: x.startLife,
+					compound: x.compound,
+				}));
+				expect(got, abbr(s, id)).toEqual(expected);
 			}
 		});
 
@@ -165,5 +202,32 @@ describe("race analysis on real races", () => {
 		const crossing = times.filter((t) => t.source === "crossing").length;
 		expect(times.length - crossing).toBe(568);
 		expect(crossing).toBeGreaterThan(250);
+	});
+
+	it("merges Canada 2025's false stints behind the safety car (laps 67-69)", () => {
+		const s = byName("f1_2025_rd10_r");
+		const rus = stintsOf(s)["63"];
+		expect(rus.map((x) => [x.compound, x.firstLap, x.lastLap])).toEqual([
+			["MEDIUM", 1, 13],
+			["HARD", 14, 42],
+			["HARD", 43, 70],
+		]);
+		expect(pitLaps(rus)).toEqual([13, 42]);
+	});
+
+	it("puts Brazil 2026's pit stops on the in-lap", () => {
+		// NOR stopped (speed 0) early in laps 17, 50 and 63: the box is past the line.
+		const s = byName("f1_2026_rd20_r");
+		expect(pitLaps(stintsOf(s)["1"])).toEqual([16, 49, 62]);
+	});
+
+	it("keeps Australia 2025's opening laps on one set behind the safety car", () => {
+		const s = byName("f1_2025_rd1_r");
+		const nor = stintsOf(s)["4"];
+		expect(nor.map((x) => [x.compound, x.firstLap, x.lastLap])).toEqual([
+			["INTERMEDIATE", 1, 34],
+			["HARD", 35, 44],
+			["INTERMEDIATE", 45, 57],
+		]);
 	});
 });

@@ -1,5 +1,5 @@
 import type { RaceRow } from "$lib/parquet";
-import type { TelemetryMeta } from "$lib/types";
+import type { CompoundType, TelemetryMeta } from "$lib/types";
 import { classifiedLaps, relabelLaps } from "./race-laps";
 
 /** Per driver: ends[L] is when lap L was completed; ends[0] is lap 1's start. */
@@ -10,6 +10,14 @@ export type LapSource = "official" | "crossing";
 export interface LapTime {
 	time: number;
 	source: LapSource;
+}
+
+export interface Stint {
+	compound: CompoundType;
+	firstLap: number;
+	lastLap: number;
+	/** Tyre life on the first lap: above 1 is a used set. */
+	startLife: number;
 }
 
 // An inferred first or last lap may take at most this times the lap next to it.
@@ -45,22 +53,26 @@ function driverEnds(trace: RaceRow[], last: number | null): (number | null)[] {
 	return Array.from(ends, (v) => v ?? null);
 }
 
-/** Lap completion times from line crossings. Relabels `rows` in place. */
-export function lapCrossings(rows: RaceRow[], meta: TelemetryMeta): LapEnds {
-	const byDriver = new Map<string, RaceRow[]>();
+/** Each driver's samples in time order, relabelled (see race-laps.ts). Relabels `rows` in place. */
+export function driverTraces(rows: RaceRow[], meta: TelemetryMeta): Map<string, RaceRow[]> {
+	const traces = new Map<string, RaceRow[]>();
 	for (const row of rows) {
 		const id = String(row.driver_number);
-		let trace = byDriver.get(id);
-		if (!trace) byDriver.set(id, (trace = []));
+		let trace = traces.get(id);
+		if (!trace) traces.set(id, (trace = []));
 		trace.push(row);
 	}
-	const ends: LapEnds = {};
-	for (const [id, trace] of byDriver) {
+	for (const [id, trace] of traces) {
 		trace.sort((a, b) => a.session_time - b.session_time);
-		const last = classifiedLaps(meta, id);
-		relabelLaps(trace, meta.drivers[id]?.valid_laps ?? [], last);
-		ends[id] = driverEnds(trace, last);
+		relabelLaps(trace, meta.drivers[id]?.valid_laps ?? [], classifiedLaps(meta, id));
 	}
+	return traces;
+}
+
+/** Lap completion times from line crossings. */
+export function lapCrossings(traces: Map<string, RaceRow[]>, meta: TelemetryMeta): LapEnds {
+	const ends: LapEnds = {};
+	for (const [id, trace] of traces) ends[id] = driverEnds(trace, classifiedLaps(meta, id));
 	return ends;
 }
 
@@ -115,4 +127,52 @@ export function gapToLeader(ends: LapEnds): LapEnds {
 		}
 	}
 	return gaps;
+}
+
+const UNKNOWN = "UNKNOWN";
+
+function mostCommon(compounds: CompoundType[]): CompoundType {
+	const counts = new Map<CompoundType, number>();
+	for (const c of compounds) if (c !== UNKNOWN) counts.set(c, (counts.get(c) ?? 0) + 1);
+	let best: CompoundType = UNKNOWN;
+	for (const [c, n] of counts) if (n > (counts.get(best) ?? 0)) best = c;
+	return best;
+}
+
+/**
+ * Tyre stints over each driver's completed laps. Tyre data is per lap, read at
+ * each lap's first sample. A stint or compound change on the same compound with
+ * tyre life up by 0 or 1 is false (e.g. every lap behind the safety car).
+ */
+export function stints(traces: Map<string, RaceRow[]>, ends: LapEnds): Record<string, Stint[]> {
+	const out: Record<string, Stint[]> = {};
+	for (const [id, trace] of traces) {
+		const firstRow = new Map<number, RaceRow>();
+		for (const row of trace) if (!firstRow.has(row.lap_number)) firstRow.set(row.lap_number, row);
+
+		const list: (Stint & { compounds: CompoundType[] })[] = [];
+		let prev: RaceRow | undefined;
+		for (let lap = 1; lap < (ends[id]?.length ?? 0); lap++) {
+			const cur = firstRow.get(lap) ?? prev;
+			if (!cur) continue;
+			const changed = prev && (cur.stint !== prev.stint || cur.compound !== prev.compound);
+			const sameCompound =
+				prev && (cur.compound === prev.compound || cur.compound === UNKNOWN || prev.compound === UNKNOWN);
+			const lifeUp = prev ? cur.tyre_life - prev.tyre_life : 0;
+			if (list.length === 0 || (changed && !(sameCompound && lifeUp >= 0 && lifeUp <= 1))) {
+				list.push({ compound: UNKNOWN, firstLap: lap, lastLap: lap, startLife: cur.tyre_life, compounds: [] });
+			}
+			const stint = list[list.length - 1];
+			stint.lastLap = lap;
+			stint.compounds.push(cur.compound);
+			prev = cur;
+		}
+		out[id] = list.map(({ compounds, ...s }) => ({ ...s, compound: mostCommon(compounds) }));
+	}
+	return out;
+}
+
+/** Pit stops by in-lap: the last lap of every stint but the final one. */
+export function pitLaps(driverStints: Stint[]): number[] {
+	return driverStints.slice(0, -1).map((s) => s.lastLap);
 }
