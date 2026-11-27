@@ -139,7 +139,7 @@
 									<span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: {lead.color}"></span>
 									<span class="truncate" style="color: {lead.color}">{lead.tla}</span>
 								{:else}
-									<span class="text-muted-foreground">{present.length > 1 ? "Tie" : "–"}</span>
+									<span class="text-muted-foreground">{row.flat ? "Flat" : present.length > 1 ? "Tie" : "–"}</span>
 								{/if}
 							</span>
 							<span class="text-right text-foreground">{Math.max(...(present as number[]))}</span>

@@ -105,9 +105,9 @@ export function hoverCursorDots(samples: (HoverSample | null)[]) {
 }
 
 /**
- * Minimum-speed dots per corner, for laps with a reading there. Corners
- * every lap took flat out get no dots: their "minimum" is just a point
- * on a straight.
+ * Minimum-speed dots per corner, for laps with a minimum of their own there.
+ * Corners every lap took flat out get no dots: their "minimum" is just a
+ * point on a straight.
  */
 export function computeApexMarkers(
 	analysis: CornerAnalysis,
@@ -117,7 +117,7 @@ export function computeApexMarkers(
 		.map((c, k) => {
 			const readings = laps
 				.map((lap, li) => ({ lap, r: analysis.readings[li]?.[k] ?? null }))
-				.filter((x): x is { lap: LapIdentity; r: CornerReading } => x.r !== null);
+				.filter((x): x is { lap: LapIdentity; r: CornerReading } => x.r !== null && !x.r.noMin);
 			if (readings.length === 0 || readings.every((x) => x.r.flat)) return null;
 			const top = Math.max(...readings.map((x) => Math.round(x.r.minSpeed)));
 			const drivers: CornerApexDriver[] = readings.map(({ lap, r }) => ({
@@ -149,9 +149,9 @@ export function activeCornerAt(corners: Corner[], hoverDist: number | null): str
 
 export interface CornerRow {
 	corner: Corner;
-	/** Rounded minimum speed per lap (null = no data). */
+	/** Rounded minimum speed per lap (null = no data, or no minimum of its own). */
 	speeds: (number | null)[];
-	/** Every lap with data took it flat out. */
+	/** Every lap with data took it flat out: no leader, not in the tally. */
 	flat: boolean;
 	/** Index of the fastest lap, null on a tie or with fewer than two readings. */
 	leader: number | null;
@@ -162,29 +162,31 @@ export interface CornerRow {
 /** One row per corner in track order, comparing every lap's minimum speed. */
 export function cornerRows(analysis: CornerAnalysis, lapCount: number): CornerRow[] {
 	return analysis.corners.map((corner, k) => {
-		const readings = Array.from({ length: lapCount }, (_, li) => analysis.readings[li]?.[k] ?? null);
+		const all = Array.from({ length: lapCount }, (_, li) => analysis.readings[li]?.[k] ?? null);
+		const readings = all.map((r) => (r && !r.noMin ? r : null));
 		const speeds = readings.map((r) => (r ? Math.round(r.minSpeed) : null));
+		const flat = all.some((r) => r) && all.every((r) => !r || r.flat);
 		const ranked = speeds
 			.map((v, i) => ({ v, i }))
 			.filter((x): x is { v: number; i: number } => x.v !== null)
 			.sort((a, b) => b.v - a.v);
-		const decided = ranked.length >= 2 && ranked[0].v !== ranked[1].v;
+		const decided = !flat && ranked.length >= 2 && ranked[0].v !== ranked[1].v;
 		return {
 			corner,
 			speeds,
-			flat: readings.some((r) => r) && readings.every((r) => !r || r.flat),
+			flat,
 			leader: decided ? ranked[0].i : null,
 			margin: decided ? ranked[0].v - ranked[1].v : null,
 		};
 	});
 }
 
-/** Corners won per lap, plus ties, over corners where at least two laps have data. */
+/** Corners won per lap, plus ties, over corners where at least two laps slowed (flat ones skipped). */
 export function cornerTally(rows: CornerRow[], lapCount: number) {
 	const wins = new Array<number>(lapCount).fill(0);
 	let ties = 0;
 	for (const row of rows) {
-		if (row.speeds.filter((v) => v !== null).length < 2) continue;
+		if (row.flat || row.speeds.filter((v) => v !== null).length < 2) continue;
 		if (row.leader === null) ties++;
 		else wins[row.leader]++;
 	}

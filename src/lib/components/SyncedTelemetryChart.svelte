@@ -401,6 +401,7 @@
     const out: { key: string; x: number; y: number; text: string; color: string }[] = [];
     for (const m of visibleApexes) {
       const fastest = m.drivers.find((d: { isFastest: boolean }) => d.isFastest) ?? m.drivers[0];
+      const tied = m.drivers.filter((d: { isFastest: boolean }) => d.isFastest).length > 1;
       const lowest = Math.max(...m.drivers.map((d: { py: number }) => d.py));
       const x = fastest.px;
       if (x - lastX < 26 && m.key !== activeCorner) continue;
@@ -410,7 +411,7 @@
         x,
         y: lowest > innerHeight - 16 ? Math.min(...m.drivers.map((d: { py: number }) => d.py)) - 8 : lowest + 14,
         text: String(Math.round(fastest.speed)),
-        color: fastest.color,
+        color: tied ? "var(--muted-foreground)" : fastest.color,
       });
     }
     return out;

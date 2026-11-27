@@ -1,8 +1,9 @@
 /**
  * Corner analysis on real laps only. tests/fixtures/corners/laps.json.gz
- * holds real 2026 telemetry (Austin qualifying and race, Monza and Monaco
- * qualifying) and the minimum speeds computed for it independently in
- * numpy by tests/fixtures/corners/build.py. Rebuild it with that script.
+ * holds real telemetry (2026 Austin qualifying and race, Monza, Monaco,
+ * Montréal and Baku qualifying, Brazil race, 2025 São Paulo pole) and the
+ * minimum speeds computed for it independently in numpy by
+ * tests/fixtures/corners/build.py. Rebuild it with that script.
  */
 import { describe, expect, it } from "vitest";
 import { fixture, keyIndex, lapOf, session, toRows } from "../../../tests/fixtures/corners/load";
@@ -15,6 +16,9 @@ describe("analyzeCorners on real laps", () => {
 				const { readings } = analyzeCorners(s.corners, [toRows(lap)]);
 				expect(readings[0].map((r) => r?.minSpeed ?? null)).toEqual(
 					lap.expected.map((e) => e.min),
+				);
+				expect(readings[0].map((r) => (r ? r.noMin : null))).toEqual(
+					lap.expected.map((e) => (e.min === null ? null : Boolean(e.noMin))),
 				);
 			});
 		}
@@ -49,6 +53,37 @@ describe("analyzeCorners on real laps", () => {
 		const [r] = analyzeCorners(s.corners, [toRows(lap)]).readings;
 		expect(r[keyIndex(s, "20")]).toBeNull();
 		expect(r.filter((x) => x !== null).length).toBe(s.corners.length - 1);
+	});
+
+	it("ranks only true minimums: the nearest different speed either side is higher", () => {
+		for (const s of fixture.sessions) {
+			for (const lap of s.laps) {
+				const rows = toRows(lap).filter((r) => !(r.x === 0 && r.y === 0));
+				for (const r of analyzeCorners(s.corners, [rows]).readings[0]) {
+					if (!r || r.noMin) continue;
+					const i = rows.findIndex((x) => x.distance === r.apexDist);
+					let a = i - 1;
+					while (a >= 0 && rows[a].speed === r.minSpeed) a--;
+					let b = i + 1;
+					while (b < rows.length && rows[b].speed === r.minSpeed) b++;
+					if (a >= 0) expect(rows[a].speed).toBeGreaterThan(r.minSpeed);
+					if (b < rows.length) expect(rows[b].speed).toBeGreaterThan(r.minSpeed);
+				}
+			}
+		}
+	});
+
+	it("doesn't let NOR's 2025 São Paulo pole win T6 on a braking-zone speed", () => {
+		const s = session("f1_2025_rd21_q");
+		const [r] = analyzeCorners(s.corners, [toRows(lapOf(s, "NOR"))]).readings;
+		expect(r[keyIndex(s, "6")]?.noMin).toBe(true);
+	});
+
+	it("reads Baku T6, T7 and T20 once T20 sits at the end of the lap", () => {
+		const s = session("f1_2026_rd15_q");
+		const { corners, readings } = analyzeCorners(s.corners, [toRows(lapOf(s, "RUS"))]);
+		expect(corners.at(-1)?.key).toBe("20");
+		for (const key of ["6", "7", "20"]) expect(readings[0][keyIndex(s, key)]).not.toBeNull();
 	});
 
 	it("places corners on the chart using the reference lap's own distance", () => {
