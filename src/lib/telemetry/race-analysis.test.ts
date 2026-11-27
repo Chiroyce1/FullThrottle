@@ -1,0 +1,169 @@
+/**
+ * Lap crossings on real races only. tests/fixtures/race/race.json.gz holds
+ * real samples from Canada 2025, Australia 2025, Monaco 2026 (FastF1) and
+ * Brazil 2026 (OpenF1), with expectations computed in numpy from the full
+ * data by tests/fixtures/race/build.py. Rebuild it with that script.
+ */
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import type { RaceRow } from "$lib/parquet";
+import type { ClassificationEntry, TelemetryMeta, ValidLap } from "$lib/types";
+import { gapToLeader, lapCrossings, lapTimes, runningOrder, type LapEnds } from "./race-analysis";
+
+interface Session {
+	session: string;
+	session_info: { session_name: string };
+	session_results: ClassificationEntry[];
+	drivers: {
+		driver: string;
+		abbr: string;
+		valid_laps: ValidLap[];
+		session_time: number[];
+		lap_number: number[];
+	}[];
+	expected: {
+		ends: Record<string, Record<string, number>>;
+		lap_times: Record<string, Record<string, [number, string]>>;
+		order: string[][];
+		gaps: Record<string, (number | null)[]>;
+	};
+}
+
+const { sessions }: { sessions: Session[] } = JSON.parse(
+	gunzipSync(readFileSync("tests/fixtures/race/race.json.gz")).toString(),
+);
+
+function meta(s: Session): TelemetryMeta {
+	const drivers = Object.fromEntries(
+		s.drivers.map((d) => [d.driver, { abbreviation: d.abbr, valid_laps: d.valid_laps }]),
+	);
+	return {
+		session_info: s.session_info,
+		session_results: s.session_results,
+		drivers,
+	} as unknown as TelemetryMeta;
+}
+
+function rows(s: Session): RaceRow[] {
+	return s.drivers.flatMap((d) =>
+		d.session_time.map(
+			(t, i) =>
+				({
+					session_time: t,
+					driver_number: Number(d.driver),
+					lap_number: d.lap_number[i],
+				}) as RaceRow,
+		),
+	);
+}
+
+const analysed = new Map(sessions.map((s) => [s.session, lapCrossings(rows(s), meta(s))]));
+const ends = (s: Session): LapEnds => analysed.get(s.session)!;
+const byName = (name: string) => sessions.find((s) => s.session === name)!;
+const abbr = (s: Session, id: string) => s.drivers.find((d) => d.driver === id)!.abbr;
+
+/** Classified by the road: more laps first, then whoever finished them first. */
+function roadOrder(e: LapEnds): string[] {
+	const laps = (id: string) => e[id].length - 1;
+	return Object.keys(e)
+		.filter((id) => laps(id) > 0)
+		.sort((a, b) => laps(b) - laps(a) || (e[a].at(-1) ?? 0) - (e[b].at(-1) ?? 0));
+}
+
+describe("race analysis on real races", () => {
+	for (const s of sessions) {
+		it(`${s.session}: crossings match numpy`, () => {
+			for (const [id, expected] of Object.entries(s.expected.ends)) {
+				const got = ends(s)[id];
+				const laps = got.flatMap((t, lap) => (t == null ? [] : [String(lap)]));
+				expect(laps, abbr(s, id)).toEqual(Object.keys(expected));
+				for (const lap of laps) expect(got[Number(lap)], `${abbr(s, id)} lap ${lap}`).toBeCloseTo(expected[lap], 2);
+			}
+		});
+
+		it(`${s.session}: lap times and their sources match numpy`, () => {
+			const times = lapTimes(meta(s), ends(s));
+			for (const [id, expected] of Object.entries(s.expected.lap_times)) {
+				const got = times[id].flatMap((t, lap) => (t ? [[String(lap), t] as const] : []));
+				expect(
+					got.map(([lap]) => lap),
+					abbr(s, id),
+				).toEqual(Object.keys(expected));
+				for (const [lap, t] of got) {
+					expect(t.source, `${abbr(s, id)} lap ${lap}`).toBe(expected[lap][1]);
+					expect(t.time, `${abbr(s, id)} lap ${lap}`).toBeCloseTo(expected[lap][0], 2);
+				}
+			}
+		});
+
+		it(`${s.session}: running order and gaps match numpy`, () => {
+			expect(runningOrder(ends(s))).toEqual(s.expected.order);
+			const gaps = gapToLeader(ends(s));
+			for (const [id, expected] of Object.entries(s.expected.gaps)) {
+				expected.forEach((g, lap) => {
+					if (g == null) expect(gaps[id][lap], `${abbr(s, id)} lap ${lap}`).toBeNull();
+					else expect(gaps[id][lap], `${abbr(s, id)} lap ${lap}`).toBeCloseTo(g, 2);
+				});
+			}
+		});
+
+		it(`${s.session}: every lap a driver completed has a time`, () => {
+			const times = lapTimes(meta(s), ends(s));
+			for (const [id, e] of Object.entries(ends(s))) {
+				for (let lap = 1; lap < e.length; lap++) expect(times[id][lap], `${abbr(s, id)} lap ${lap}`).not.toBeNull();
+			}
+		});
+	}
+
+	// Independent check: the order on the road is the official classification.
+	// Monaco 2026: GAS, HUL and PER crossed the line ahead of where they are
+	// classified (GAS by 8.6 s+), i.e. post-race time penalties.
+	const penalised: Record<string, string[]> = {
+		f1_2026_rd6_r: ["GAS", "HUL", "PER"],
+	};
+	for (const s of sessions) {
+		it(`${s.session}: final order on the road matches the classification`, () => {
+			const skip = new Set(penalised[s.session] ?? []);
+			const road = roadOrder(ends(s));
+			// Drivers out before completing a lap have no order on the road.
+			const classified = [...s.session_results]
+				.sort((a, b) => Number(a.position) - Number(b.position))
+				.map((r) => r.driver)
+				.filter((id) => road.includes(id));
+			const keep = (id: string) => !skip.has(abbr(s, id));
+			expect(road.filter(keep).map((id) => abbr(s, id))).toEqual(classified.filter(keep).map((id) => abbr(s, id)));
+			for (const id of road.filter((id) => !keep(id))) {
+				expect(classified.indexOf(id), abbr(s, id)).toBeGreaterThan(road.indexOf(id));
+			}
+		});
+	}
+
+	it("ends Canada 2025's safety-car final lap at the last sample (FastF1)", () => {
+		const s = byName("f1_2025_rd10_r");
+		const rus = ends(s)["63"];
+		expect(rus.length - 1).toBe(70);
+		expect(rus[70]! - rus[69]!).toBeGreaterThan(110);
+	});
+
+	it("starts Brazil 2026's lap 1 at lights out, not at the formation lap", () => {
+		const s = byName("f1_2026_rd20_r");
+		const nor = ends(s)["1"];
+		// Midway between the samples either side of lap_start_time 201.863.
+		expect(Math.abs(nor[0]! - 201.863)).toBeLessThan(0.2);
+		expect(lapTimes(meta(s), ends(s))["1"][1]).toEqual({
+			time: 93.722,
+			source: "official",
+		});
+	});
+
+	it("times Australia 2025's laps missing from valid_laps from crossings", () => {
+		const s = byName("f1_2025_rd1_r");
+		const times = Object.values(lapTimes(meta(s), ends(s)))
+			.flat()
+			.filter((t) => t != null);
+		const crossing = times.filter((t) => t.source === "crossing").length;
+		expect(times.length - crossing).toBe(568);
+		expect(crossing).toBeGreaterThan(250);
+	});
+});
