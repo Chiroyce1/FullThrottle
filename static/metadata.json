@@ -696,6 +696,24 @@
                     "location": "Lusail",
                     "circuit": "Lusail International Circuit",
                     "date": "2026-11-27"
+                },
+                {
+                    "round": 23,
+                    "name": "Abu Dhabi Grand Prix",
+                    "sessions": [
+                        {
+                            "code": "fp1",
+                            "label": "Practice 1"
+                        },
+                        {
+                            "code": "fp2",
+                            "label": "Practice 2"
+                        }
+                    ],
+                    "country": "UAE",
+                    "location": "Yas Marina",
+                    "circuit": "Yas Marina Circuit",
+                    "date": "2026-12-04"
                 }
             ]
         },
