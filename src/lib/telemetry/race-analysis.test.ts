@@ -192,6 +192,13 @@ describe("race analysis on real races", () => {
 		});
 	}
 
+	// Only fresh OpenF1 ingests lack results; FastF1's valid_laps skip SC laps, so it isn't checked here.
+	it("Brazil 2026 (OpenF1): without official results, crossings are unchanged", () => {
+		const s = byName("f1_2026_rd20_r");
+		const m = { ...meta(s), session_results: [] };
+		expect(lapCrossings(driverTraces(rows(s), m), m)).toEqual(ends(s));
+	});
+
 	it("ends Canada 2025's safety-car final lap at the last sample (FastF1)", () => {
 		const s = byName("f1_2025_rd10_r");
 		const rus = ends(s)["63"];

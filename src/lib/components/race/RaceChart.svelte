@@ -9,7 +9,12 @@
 	let { view }: { view: RaceView } = $props();
 </script>
 
-<section class="panel flex min-w-0 flex-col overflow-hidden">
+<section
+	class="panel flex min-w-0 flex-col overflow-hidden"
+	role="group"
+	aria-label="Race chart"
+	onmouseleave={() => view.setHover(null)}
+>
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
 		<div class="flex items-center gap-1" role="group" aria-label="Chart">
 			{#each METRICS as m (m.id)}
@@ -31,6 +36,7 @@
 						· {view.readout.flag}</span
 					>{/if}
 			</span>
+			<span class="flex min-w-0 flex-1 items-center gap-x-4 overflow-hidden">
 			{#each view.readout.rows as r (r.id)}
 				<span class="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
 					<span class="h-0.5 w-3 rounded-full" style="background:{r.color}"></span>
@@ -45,8 +51,9 @@
 					{/if}
 				</span>
 			{/each}
+			</span>
 			{#if view.readout.lap > 0 && view.selected.length > 0}
-				<span class="ml-auto flex shrink-0 items-center gap-3">
+				<span class="flex shrink-0 items-center gap-3">
 					<a href={view.replayUrl(view.readout.lap)} class="hover:text-foreground">Replay lap {view.readout.lap}</a>
 					<a href={view.telemetryUrl(view.readout.lap)} class="hover:text-foreground">Telemetry</a>
 				</span>
@@ -69,7 +76,7 @@
 				xDomain={view.xDomain}
 				onZoom={(d) => (view.xDomain = d)}
 				hoverX={view.hoverLap}
-				onHover={view.setHover}
+				onHover={(x) => x !== null && view.setHover(x)}
 				onClick={view.pin}
 				highlights={view.highlights}
 				highlightOpacity={0.06}

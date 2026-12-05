@@ -56,7 +56,7 @@
 			{/if}
 			{#if !view.hasStatus}
 				<Notice tone="info" class="rounded-md border">
-					No safety car or flag data for this race, so those laps aren't shaded.
+					No safety car, VSC or red flag periods are recorded for this race.
 				</Notice>
 			{/if}
 			<div class="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">

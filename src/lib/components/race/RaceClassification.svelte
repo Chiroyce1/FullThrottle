@@ -31,7 +31,7 @@
 						picked ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
 					)}
 				>
-					<span class="font-mono tabular-nums">{d.out ? "–" : d.position}</span>
+					<span class="font-mono tabular-nums">{d.out || d.position === null ? "–" : d.position}</span>
 					<span class="flex min-w-0 items-center gap-2">
 						<span class="h-3 w-0.5 shrink-0 rounded-full" style="background:{d.color}"></span>
 						<span class="font-mono">{d.abbr}</span>

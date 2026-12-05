@@ -54,6 +54,13 @@ function driverEnds(trace: RaceRow[], last: number | null): (number | null)[] {
 	return Array.from(ends, (v) => v ?? null);
 }
 
+/** A driver's classified laps; before official results are published, their last recorded lap. */
+function lastLap(meta: TelemetryMeta, id: string): number | null {
+	if (meta.session_results?.length) return classifiedLaps(meta, id);
+	const laps = (meta.drivers[id]?.valid_laps ?? []).map((l) => l.lap_number).filter(Number.isFinite);
+	return laps.length ? Math.max(...laps) : null;
+}
+
 /** Each driver's samples in time order, relabelled (see race-laps.ts). Relabels `rows` in place. */
 export function driverTraces(rows: RaceRow[], meta: TelemetryMeta): Map<string, RaceRow[]> {
 	const traces = new Map<string, RaceRow[]>();
@@ -65,7 +72,7 @@ export function driverTraces(rows: RaceRow[], meta: TelemetryMeta): Map<string, 
 	}
 	for (const [id, trace] of traces) {
 		trace.sort((a, b) => a.session_time - b.session_time);
-		relabelLaps(trace, meta.drivers[id]?.valid_laps ?? [], classifiedLaps(meta, id));
+		relabelLaps(trace, meta.drivers[id]?.valid_laps ?? [], lastLap(meta, id));
 	}
 	return traces;
 }
@@ -73,7 +80,7 @@ export function driverTraces(rows: RaceRow[], meta: TelemetryMeta): Map<string, 
 /** Lap completion times from line crossings. */
 export function lapCrossings(traces: Map<string, RaceRow[]>, meta: TelemetryMeta): LapEnds {
 	const ends: LapEnds = {};
-	for (const [id, trace] of traces) ends[id] = driverEnds(trace, classifiedLaps(meta, id));
+	for (const [id, trace] of traces) ends[id] = driverEnds(trace, lastLap(meta, id));
 	return ends;
 }
 

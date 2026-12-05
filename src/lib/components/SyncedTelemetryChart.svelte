@@ -504,7 +504,10 @@
       ontouchstart={handleTouchStart}
       ontouchmove={handleTouchMove}
       ontouchend={endDrag}
-      ontouchcancel={() => (isDragging = false)}
+      ontouchcancel={() => {
+        isDragging = false;
+        onHover?.(null);
+      }}
     >
       <defs>
         <clipPath id={clipId}>
