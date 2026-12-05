@@ -14,6 +14,7 @@
 	role="group"
 	aria-label="Race chart"
 	onmouseleave={() => view.setHover(null)}
+	ontouchcancel={() => view.setHover(null)}
 >
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
 		<div class="flex items-center gap-1" role="group" aria-label="Chart">
@@ -76,7 +77,7 @@
 				xDomain={view.xDomain}
 				onZoom={(d) => (view.xDomain = d)}
 				hoverX={view.hoverLap}
-				onHover={(x) => x !== null && view.setHover(x)}
+				onHover={(x) => (x !== null || view.pinnedLap !== null) && view.setHover(x)}
 				onClick={view.pin}
 				highlights={view.highlights}
 				highlightOpacity={0.06}

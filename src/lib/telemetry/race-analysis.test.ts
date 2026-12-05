@@ -199,6 +199,13 @@ describe("race analysis on real races", () => {
 		expect(lapCrossings(driverTraces(rows(s), m), m)).toEqual(ends(s));
 	});
 
+	it("Brazil 2026 (OpenF1): with results but no lap counts, crossings are unchanged", () => {
+		const s = byName("f1_2026_rd20_r");
+		const base = meta(s);
+		const m = { ...base, session_results: base.session_results!.map((r) => ({ ...r, laps: null })) };
+		expect(lapCrossings(driverTraces(rows(s), m), m)).toEqual(ends(s));
+	});
+
 	it("ends Canada 2025's safety-car final lap at the last sample (FastF1)", () => {
 		const s = byName("f1_2025_rd10_r");
 		const rus = ends(s)["63"];

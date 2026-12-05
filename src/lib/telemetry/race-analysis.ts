@@ -54,11 +54,10 @@ function driverEnds(trace: RaceRow[], last: number | null): (number | null)[] {
 	return Array.from(ends, (v) => v ?? null);
 }
 
-/** A driver's classified laps; before official results are published, their last recorded lap. */
+/** A driver's classified laps, else (results not published, or no lap count) their last recorded lap. */
 function lastLap(meta: TelemetryMeta, id: string): number | null {
-	if (meta.session_results?.length) return classifiedLaps(meta, id);
 	const laps = (meta.drivers[id]?.valid_laps ?? []).map((l) => l.lap_number).filter(Number.isFinite);
-	return laps.length ? Math.max(...laps) : null;
+	return classifiedLaps(meta, id) ?? (laps.length ? Math.max(...laps) : null);
 }
 
 /** Each driver's samples in time order, relabelled (see race-laps.ts). Relabels `rows` in place. */
