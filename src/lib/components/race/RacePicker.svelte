@@ -25,5 +25,5 @@
 	onyear={(y) => open(y)}
 	onround={(r) => open(year, r)}
 	onsession={(s) => open(year, round, s)}
-	class="grid w-full max-w-lg grid-cols-[5rem_minmax(0,1fr)_6rem] gap-2"
+	class="grid w-full max-w-lg grid-cols-[6rem_minmax(0,1fr)_8rem] gap-2"
 />

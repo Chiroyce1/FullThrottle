@@ -17,6 +17,7 @@ import {
 	lapCrossings,
 	lapTimes,
 	raceTimeline,
+	roadOrder,
 	runningOrder,
 	slowLaps,
 	stints,
@@ -181,34 +182,40 @@ export class RaceView {
 		return getTelemetryIssue(year, round, session);
 	});
 
+	/** False until the official classification is published: drivers are then in road order. */
+	readonly hasResults = $derived((this.meta?.session_results?.length ?? 0) > 0);
+
 	/** Classified order, with each driver's grid, stops and best lap. */
 	readonly drivers = $derived.by<RaceDriver[]>(() => {
 		const meta = this.meta;
 		const a = this.analysis;
 		if (!meta || !a) return [];
 		const hasGrid = Object.values(meta.drivers).some((d) => d.grid > 0);
-		return [...(meta.session_results ?? [])]
-			.sort((x, y) => Number(x.position) - Number(y.position))
-			.flatMap((r) => {
-				const d = meta.drivers[r.driver];
-				if (!d) return [];
-				const times = (a.times[r.driver] ?? []).filter((t): t is LapTime => t !== null);
-				const list = a.stints[r.driver] ?? [];
-				return [
-					{
-						id: r.driver,
-						abbr: d.abbreviation ?? r.driver,
-						name: d.name ?? "",
-						color: d.color || MUTED,
-						grid: hasGrid ? d.grid : null,
-						position: Number(r.position) || null,
-						out: outOfRace(r.status),
-						stops: Math.max(0, list.length - 1),
-						bestLap: times.length ? Math.min(...times.map((t) => t.time)) : null,
-						stints: list,
-					},
-				];
-			});
+		const order = this.hasResults
+			? [...meta.session_results!]
+					.sort((x, y) => Number(x.position) - Number(y.position))
+					.map((r) => ({ id: r.driver, position: Number(r.position) || null, out: outOfRace(r.status) }))
+			: roadOrder(a.ends).map((id, i) => ({ id, position: i + 1, out: null }));
+		return order.flatMap(({ id, position, out }) => {
+			const d = meta.drivers[id];
+			if (!d) return [];
+			const times = (a.times[id] ?? []).filter((t): t is LapTime => t !== null);
+			const list = a.stints[id] ?? [];
+			return [
+				{
+					id,
+					abbr: d.abbreviation ?? id,
+					name: d.name ?? "",
+					color: d.color || MUTED,
+					grid: hasGrid ? d.grid : null,
+					position,
+					out,
+					stops: Math.max(0, list.length - 1),
+					bestLap: times.length ? Math.min(...times.map((t) => t.time)) : null,
+					stints: list,
+				},
+			];
+		});
 	});
 
 	readonly laps = $derived(this.analysis?.laps ?? 0);
@@ -240,11 +247,7 @@ export class RaceView {
 	telemetryUrl = (lap: number): string => {
 		const { year, round, session } = this.#params();
 		const code = normalizeReplaySessionCode(session ?? "");
-		const slots = this.selected
-			.slice(0, 4)
-			.map((id) => this.drivers.find((d) => d.id === id)?.abbr)
-			.filter(Boolean)
-			.map((abbr) => `${year}~${round}~${code}~${abbr}~${lap}`);
+		const slots = this.selected.slice(0, 4).map((id) => `${year}~${round}~${code}~${id}~${lap}`);
 		return `/telemetry?s=${slots.join(",")}`;
 	};
 

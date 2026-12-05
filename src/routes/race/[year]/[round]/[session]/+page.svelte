@@ -49,12 +49,17 @@
 				<p class="text-sm text-muted-foreground">{view.error}</p>
 			</div>
 		{:else}
+			{#if !view.hasResults}
+				<Notice tone="info" class="rounded-md border">
+					Official results aren't published yet, so drivers are listed in the order they finished on the road.
+				</Notice>
+			{/if}
 			{#if !view.hasStatus}
 				<Notice tone="info" class="rounded-md border">
 					No safety car or flag data for this race, so those laps aren't shaded.
 				</Notice>
 			{/if}
-			<div class="grid gap-3 xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start">
+			<div class="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
 				<RaceChart {view} />
 				<RaceClassification {view} />
 			</div>

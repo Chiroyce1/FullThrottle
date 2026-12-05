@@ -12,9 +12,9 @@
 
 <section class="panel flex min-w-0 flex-col overflow-hidden">
 	<div class="flex h-10 items-center border-b border-border px-3">
-		<h2 class="text-sm font-medium">Classification</h2>
+		<h2 class="text-xs font-medium text-foreground">Classification</h2>
 	</div>
-	<div class="grid grid-cols-[2rem_minmax(0,1fr)_3.5rem_2.5rem_4.5rem] gap-x-2 px-3 py-1.5 text-2xs text-muted-foreground">
+	<div class="grid grid-cols-[2rem_minmax(0,1fr)_3.5rem_3rem_4.5rem] gap-x-2 px-3 py-1.5 text-2xs text-muted-foreground">
 		<span>Pos</span><span>Driver</span><span class="text-right">Grid</span><span class="text-right">Stops</span><span class="text-right">Best</span>
 	</div>
 	<ol class="min-h-0 overflow-y-auto">
@@ -27,7 +27,7 @@
 					onclick={() => view.toggle(d.id)}
 					aria-pressed={picked}
 					class={cn(
-						"grid h-8 w-full grid-cols-[2rem_minmax(0,1fr)_3.5rem_2.5rem_4.5rem] items-center gap-x-2 px-3 text-left text-xs transition-colors",
+						"grid h-8 w-full grid-cols-[2rem_minmax(0,1fr)_3.5rem_3rem_4.5rem] items-center gap-x-2 px-3 text-left text-xs transition-colors",
 						picked ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
 					)}
 				>

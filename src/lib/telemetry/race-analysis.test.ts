@@ -17,6 +17,7 @@ import {
 	lapTimes,
 	pitLaps,
 	raceTimeline,
+	roadOrder,
 	runningOrder,
 	slowLaps,
 	stints,
@@ -101,14 +102,6 @@ const timelineOf = (s: Session) => analysed.get(s.session)!.timeline;
 const slowOf = (s: Session) => analysed.get(s.session)!.slow;
 const byName = (name: string) => sessions.find((s) => s.session === name)!;
 const abbr = (s: Session, id: string) => s.drivers.find((d) => d.driver === id)!.abbr;
-
-/** Classified by the road: more laps first, then whoever finished them first. */
-function roadOrder(e: LapEnds): string[] {
-	const laps = (id: string) => e[id].length - 1;
-	return Object.keys(e)
-		.filter((id) => laps(id) > 0)
-		.sort((a, b) => laps(b) - laps(a) || (e[a].at(-1) ?? 0) - (e[b].at(-1) ?? 0));
-}
 
 describe("race analysis on real races", () => {
 	for (const s of sessions) {

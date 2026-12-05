@@ -111,6 +111,14 @@ export function runningOrder(ends: LapEnds): string[][] {
 	return order;
 }
 
+/** Order on the road at the flag: more laps first, then whoever finished them first. */
+export function roadOrder(ends: LapEnds): string[] {
+	const laps = (id: string) => ends[id].length - 1;
+	return Object.keys(ends)
+		.filter((id) => laps(id) > 0)
+		.sort((a, b) => laps(b) - laps(a) || (ends[a].at(-1) ?? 0) - (ends[b].at(-1) ?? 0));
+}
+
 /** Per driver and lap: seconds behind the first driver to complete that lap. */
 export function gapToLeader(ends: LapEnds): LapEnds {
 	const n = lapCount(ends);
