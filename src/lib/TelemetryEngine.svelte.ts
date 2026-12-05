@@ -1,4 +1,3 @@
-import { browser } from "$app/environment";
 import posthog from "posthog-js";
 import type {
 	TelemetryRow,
@@ -20,6 +19,8 @@ import type { DriverLapStats, LapCompletionEvent } from "$lib/telemetry/lap-stat
 import { applyDynamicNeighborGaps, estimateLapLengthMeters } from "$lib/telemetry/gaps";
 import { downsampleTraces } from "$lib/telemetry/downsample";
 import { classifiedLaps, raceLaps, relabelLaps } from "$lib/telemetry/race-laps";
+import { getParquetRuntime } from "$lib/parquet";
+import { statusTimeline } from "$lib/telemetry/track-status";
 
 export interface LoadBenchmark {
 	fetchMs: number;
@@ -36,54 +37,6 @@ function now(): number {
 
 function yieldToPaint(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-type ParquetReadObjectsFn = (args: {
-	file: ArrayBuffer;
-	compressors: unknown;
-}) => Promise<unknown[]>;
-
-let parquetReadObjectsFn: ParquetReadObjectsFn | null = null;
-let hyparquetCompressors: unknown = null;
-let parquetRuntimePromise: Promise<{
-	parquetReadObjects: ParquetReadObjectsFn;
-	compressors: unknown;
-}> | null = null;
-
-async function getParquetRuntime(): Promise<{
-	parquetReadObjects: ParquetReadObjectsFn;
-	compressors: unknown;
-}> {
-	if (!browser) {
-		throw new Error(
-			"Parquet parsing is only supported in the browser runtime.",
-		);
-	}
-
-	if (parquetReadObjectsFn && hyparquetCompressors !== null) {
-		return {
-			parquetReadObjects: parquetReadObjectsFn,
-			compressors: hyparquetCompressors,
-		};
-	}
-
-	if (!parquetRuntimePromise) {
-		parquetRuntimePromise = Promise.all([
-			import("hyparquet"),
-			import("hyparquet-compressors"),
-		]).then(([hyparquetModule, compressorsModule]) => {
-			parquetReadObjectsFn =
-				hyparquetModule.parquetReadObjects as ParquetReadObjectsFn;
-			hyparquetCompressors = compressorsModule.compressors;
-			parquetRuntimePromise = null;
-			return {
-				parquetReadObjects: parquetReadObjectsFn,
-				compressors: hyparquetCompressors,
-			};
-		});
-	}
-
-	return parquetRuntimePromise;
 }
 
 export type SampleRate = 2 | 4 | 8;
@@ -395,7 +348,7 @@ export class TelemetryEngine {
 
 			const timelineId = winner || (this.uniqueDrivers[0] ?? "");
 			if (timelineId && downsampledGrouped[timelineId]) {
-				this.trackStatusTimeline = this.buildStatusTimeline(
+				this.trackStatusTimeline = statusTimeline(
 					downsampledGrouped[timelineId],
 				);
 			}
@@ -795,30 +748,6 @@ export class TelemetryEngine {
 		});
 
 		return stints;
-	}
-
-	private buildStatusTimeline(trace: TelemetryRow[]): TrackStatusSegment[] {
-		if (trace.length === 0) return [];
-
-		const segments: TrackStatusSegment[] = [];
-		let status = trace[0].track_status ?? 1;
-		let start = trace[0].session_time ?? 0;
-
-		for (let i = 1; i < trace.length; i++) {
-			const s = trace[i].track_status ?? 1;
-			if (s !== status) {
-				segments.push({ start, end: trace[i].session_time, status });
-				status = s;
-				start = trace[i].session_time;
-			}
-		}
-
-		segments.push({
-			start,
-			end: trace[trace.length - 1]?.session_time ?? start,
-			status,
-		});
-		return segments;
 	}
 
 	private buildFirstValidCoordinateIndex(

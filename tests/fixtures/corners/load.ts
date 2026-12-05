@@ -1,6 +1,7 @@
 /**
  * Real-lap corner fixture (see build.py): 2026 Austin qualifying and race,
- * Monza and Monaco qualifying, Brazil race, with minimum speeds and
+ * Monza, Monaco, Montréal and Baku qualifying, Brazil race, 2025 São Paulo
+ * pole, with minimum speeds and
  * lift-and-coast stretches computed in numpy.
  */
 import { readFileSync } from "node:fs";
@@ -16,7 +17,7 @@ export interface FixtureLap {
 		"session_time" | "distance" | "speed" | "rpm" | "n_gear" | "x" | "y" | "throttle" | "brake",
 		number[]
 	>;
-	expected: { min: number | null; why?: string }[];
+	expected: { min: number | null; noMin?: boolean; why?: string }[];
 	/** Lift-and-coast stretches [start, end] in metres (default threshold). */
 	lico: [number, number][];
 }

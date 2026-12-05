@@ -12,8 +12,7 @@
  * That lowest sample only counts if speed bottoms out there. If it sits on
  * the span's edge with speed still rising into it (accelerating out of the
  * previous corner) or still falling out of it (braking for the next), the
- * lap didn't slow for this corner: it reads the speed at the corner's own
- * point instead, so every lap is compared at the same place.
+ * lap didn't slow for this corner: the reading is marked `noMin`.
  *
  * Every threshold below was measured on real 2026 sessions; the tests run
  * against real laps (tests/fixtures/corners) with expected values computed
@@ -35,11 +34,10 @@ export interface CornerReading {
 	minSpeed: number;
 	/** Chart-frame distance where it was recorded. */
 	apexDist: number;
-	/**
-	 * Taken without a real slowdown (kink, flat-out sweeper, or no minimum of
-	 * its own); `minSpeed` is then the speed at the corner's point.
-	 */
+	/** Taken without a real slowdown. */
 	flat: boolean;
+	/** No minimum of its own; `minSpeed` is the speed at the corner's point. */
+	noMin: boolean;
 }
 
 export interface CornerAnalysis {
@@ -174,22 +172,32 @@ function measure(c: TrackCorner, lap: TelemetryRow[], frozen: boolean[]): Corner
 
 	let apex = first;
 	for (let i = first + 1; i <= last; i++) if (lap[i].speed < lap[apex].speed) apex = i;
+	const v = lap[apex].speed;
 
-	const risingIn = apex === first && first > 0 && lap[first - 1].speed < lap[apex].speed;
-	const fallingOut = apex === last && last + 1 < lap.length && lap[last + 1].speed < lap[apex].speed;
+	// Speed repeats over several samples: compare against the nearest different one.
+	let lastLow = apex;
+	for (let i = apex + 1; i <= last; i++) if (lap[i].speed === v) lastLow = i;
+	let before = first - 1;
+	while (before >= 0 && lap[before].speed === v) before--;
+	let after = last + 1;
+	while (after < lap.length && lap[after].speed === v) after++;
+
+	const risingIn = apex === first && before >= 0 && lap[before].speed < v;
+	const fallingOut = lastLow === last && after < lap.length && lap[after].speed < v;
 	if (risingIn || fallingOut) {
-		return { minSpeed: Math.round(speedAt(lap, mid.dist)), apexDist: mid.dist, flat: true };
+		return { minSpeed: Math.round(speedAt(lap, mid.dist)), apexDist: mid.dist, flat: true, noMin: true };
 	}
 
-	let before = lap[apex].speed;
+	let entrySpeed = v;
 	for (let i = apex; i >= 0 && lap[apex].distance - lap[i].distance <= 150; i--) {
-		before = Math.max(before, lap[i].speed);
+		entrySpeed = Math.max(entrySpeed, lap[i].speed);
 	}
 
 	return {
-		minSpeed: lap[apex].speed,
+		minSpeed: v,
 		apexDist: lap[apex].distance,
-		flat: before - lap[apex].speed < FLAT_DROP_KMH,
+		flat: entrySpeed - v < FLAT_DROP_KMH,
+		noMin: false,
 	};
 }
 

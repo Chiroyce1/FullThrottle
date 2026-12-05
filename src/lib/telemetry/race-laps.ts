@@ -42,7 +42,11 @@ export function raceLaps(meta: TelemetryMeta | null | undefined): number | null 
  * 1's start → BEFORE_START_LAP; after the classified last lap ends →
  * that lap + 1, the run back after the flag.
  */
-export function relabelLaps(trace: TelemetryRow[], validLaps: ValidLap[], lastLap: number | null): void {
+export function relabelLaps(
+	trace: Pick<TelemetryRow, "session_time" | "lap_number">[],
+	validLaps: ValidLap[],
+	lastLap: number | null,
+): void {
 	const lap1Start = validLaps.find((l) => l.lap_number === 1)?.lap_start_time;
 	const final = lastLap === null ? undefined : validLaps.find((l) => l.lap_number === lastLap);
 	const finish =

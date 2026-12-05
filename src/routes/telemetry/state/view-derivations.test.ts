@@ -26,7 +26,9 @@ const laps: LapIdentity[] = [
 	{ tla: "NOR", color: "#ff8000" },
 ];
 const analysis = analyzeCorners(austin.corners, [toRows(ver), toRows(nor)]);
-const expectedMins = analysis.corners.map((_, k) => [ver.expected[k].min, nor.expected[k].min]);
+const ranked = (e: { min: number | null; noMin?: boolean }) => (e.noMin ? null : e.min);
+const expectedMins = analysis.corners.map((_, k) => [ranked(ver.expected[k]), ranked(nor.expected[k])]);
+const flatAt = (k: number) => analysis.readings.every((l) => !l[k] || l[k]!.flat);
 
 describe("computeLicoHighlights on real laps", () => {
 	for (const sess of fixture.sessions) {
@@ -104,22 +106,24 @@ describe("activeCornerAt", () => {
 describe("cornerRows / cornerTally", () => {
 	const rows = cornerRows(analysis, 2);
 
-	it("lists every corner with both laps' minimums", () => {
+	it("lists every corner with both laps' minimums, leaving out laps with none", () => {
 		expect(rows.map((r) => r.speeds)).toEqual(expectedMins);
 	});
 
-	it("names the faster lap and the margin", () => {
+	it("names the faster lap and the margin, but no winner on flat corners", () => {
 		rows.forEach((r, k) => {
-			const [v, n] = expectedMins[k] as [number, number];
-			expect(r.leader).toBe(v === n ? null : v > n ? 0 : 1);
-			expect(r.margin).toBe(v === n ? null : Math.abs(v - n));
+			const [v, n] = expectedMins[k];
+			const decided = !flatAt(k) && v !== null && n !== null && v !== n;
+			expect(r.leader).toBe(decided ? (v > n ? 0 : 1) : null);
+			expect(r.margin).toBe(decided ? Math.abs(v - n) : null);
 		});
 	});
 
-	it("tallies every corner as a win or a tie", () => {
+	it("tallies corners both laps slowed for, as a win or a tie", () => {
 		const { wins, ties } = cornerTally(rows, 2);
-		expect(wins[0] + wins[1] + ties).toBe(analysis.corners.length);
-		expect(wins[0]).toBe(expectedMins.filter(([v, n]) => v! > n!).length);
+		const counted = expectedMins.filter(([v, n], k) => !flatAt(k) && v !== null && n !== null);
+		expect(wins[0] + wins[1] + ties).toBe(counted.length);
+		expect(wins[0]).toBe(counted.filter(([v, n]) => v! > n!).length);
 	});
 });
 
@@ -129,22 +133,20 @@ describe("computeApexMarkers", () => {
 	it("puts a dot at each lap's own minimum, flagging the faster one", () => {
 		for (const m of markers) {
 			const k = analysis.corners.findIndex((c) => c.key === m.key);
-			const [v, n] = expectedMins[k] as [number, number];
-			const top = Math.max(v, n);
-			expect(m.drivers.map((d) => [d.tla, d.speed, d.isFastest])).toEqual([
-				["VER", v, v === top],
-				["NOR", n, n === top],
-			]);
-			expect(m.drivers[0].distance).toBe(analysis.readings[0][k]!.apexDist);
+			const present = laps.map((l, i) => [l.tla, expectedMins[k][i]] as const).filter(([, v]) => v !== null);
+			const top = Math.max(...present.map(([, v]) => v!));
+			expect(m.drivers.map((d) => [d.tla, d.speed, d.isFastest])).toEqual(
+				present.map(([tla, v]) => [tla, v, v === top]),
+			);
 		}
 	});
 
-	it("leaves out corners both laps took flat out", () => {
-		const flat = analysis.corners.filter((_, k) => analysis.readings.every((l) => l[k]!.flat));
-		expect(flat.length).toBeGreaterThan(0);
-		expect(markers.map((m) => m.key)).toEqual(
-			analysis.corners.filter((c) => !flat.includes(c)).map((c) => c.key),
+	it("leaves out corners where no lap has a minimum of its own, or all took it flat", () => {
+		const shown = analysis.corners.filter((_, k) =>
+			analysis.readings.some((l) => l[k] && !l[k]!.noMin && !l[k]!.flat),
 		);
+		expect(shown.length).toBeLessThan(analysis.corners.length);
+		expect(markers.map((m) => m.key)).toEqual(shown.map((c) => c.key));
 	});
 });
 

@@ -11,8 +11,9 @@ Definition: a corner's minimum speed is the lowest speed recorded between
 its entry and exit (static/tracks/*.json, from ingest/corner_spans.py),
 provided speed bottoms out there. A lowest sample on the span's edge with
 speed still rising into it or still falling out of it isn't the corner's:
-the reading is then the speed at the corner's point (linear between
-samples, rounded half up).
+the reading is then marked noMin, with the speed at the corner's point
+(linear between samples, rounded half up). Repeated speeds are skipped:
+"rising" and "falling" compare against the nearest different speed.
 Entry and exit are projected onto the lap's path (the polyline through
 its samples), so sampling gaps don't move them. A reading is null when
 the path doesn't pass within LOCATE_TOLERANCE_M of entry or exit (pit
@@ -49,12 +50,16 @@ PICKS = {
     ("f1_2026_rd18_r", "austin"): ["scan", ("PER", 30, "lico"), ("ALO", 42, "lico")],
     # T13 has no minimum of its own: speed is still rising out of T12.
     ("f1_2026_rd20_r", "sao_paulo"): [("VER", 67), ("NOR", 67)],
+    ("f1_2025_rd21_q", "sao_paulo"): [("best", "NOR")],
+    ("f1_2026_rd5_q", "montreal"): [("best", a) for a in ["RUS", "ANT", "NOR"]],
+    ("f1_2026_rd15_q", "baku"): [("best", "RUS")],
 }
 
 
 def load(base):
-    df = pd.read_parquet(f"static/data/2026/{base}.parquet", columns=COLS + ["driver_number", "lap_number", "track_status"])
-    meta = json.load(open(f"static/data/2026/{base}.json"))
+    year = base.split("_")[1]
+    df = pd.read_parquet(f"static/data/{year}/{base}.parquet", columns=COLS + ["driver_number", "lap_number", "track_status"])
+    meta = json.load(open(f"static/data/{year}/{base}.json"))
     abbr = {int(d["driver_number"]): d["abbreviation"] for d in meta["drivers"].values()}
     return df, meta, abbr
 
@@ -126,13 +131,19 @@ def expected(lap, corners):
         if hidden:
             out.append({"min": None, "why": "gap"})
             continue
-        apex = inside[np.argmin(v[inside])]
-        rising_in = apex == inside[0] and apex > 0 and v[apex - 1] < v[apex]
-        falling_out = apex == inside[-1] and apex + 1 < n and v[apex + 1] < v[apex]
+        lowest = v[inside].min()
+        at_lowest = inside[v[inside] == lowest]
+        differs = np.flatnonzero(v != lowest)
+        prev_diff = differs[differs < inside[0]]
+        next_diff = differs[differs > inside[-1]]
+        run_from_start = np.all(v[inside[0] : at_lowest[0] + 1] == lowest)
+        run_to_end = np.all(v[at_lowest[-1] : inside[-1] + 1] == lowest)
+        rising_in = run_from_start and len(prev_diff) > 0 and v[prev_diff[-1]] < lowest
+        falling_out = run_to_end and len(next_diff) > 0 and v[next_diff[0]] < lowest
         if rising_in or falling_out:
-            out.append({"min": int(np.floor(np.interp(mid, d, v) + 0.5)), "why": "no minimum"})
+            out.append({"min": int(np.floor(np.interp(mid, d, v) + 0.5)), "noMin": True, "why": "no minimum"})
             continue
-        out.append({"min": int(v[apex])})
+        out.append({"min": int(lowest)})
     return out
 
 

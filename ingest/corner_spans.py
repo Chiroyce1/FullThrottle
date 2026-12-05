@@ -10,7 +10,9 @@ sharpest turn within its half of the gap to the neighbouring markers. The
 span grows out from the apex while the track keeps turning the same way
 faster than STRAIGHT_DEG_PER_M. Corners sharing one bend (triple apexes,
 same-direction complexes) are split at the least-turning point between
-their apexes.
+their apexes. A kink too gentle to register as turning gets a span shorter
+than MIN_SPAN_M (often 0 m); its sharpest point can sit anywhere between
+its neighbours, so it becomes KINK_HALF_SPAN_M either side of its marker instead, so every corner has a window to find a minimum in.
 
 The app finds entry and exit on each lap by position and reports the
 lowest speed recorded between them.
@@ -31,6 +33,8 @@ GRID_M = 2.0
 STRAIGHT_DEG_PER_M = 0.15  # radius above ~380 m counts as straight
 SMOOTH_POINTS = 11  # ~20 m position smoothing
 APEX_SEARCH_M = 100  # for the first/last corner, which has no neighbour on one side
+MIN_SPAN_M = 30  # shorter spans are kinks that barely register as turning (61 of 418 were 0 m)
+KINK_HALF_SPAN_M = 35  # a kink's span: this far either side of its marker
 
 
 def newest_qualifying_by_track(data_dir: str) -> dict[str, str]:
@@ -114,6 +118,22 @@ def corner_spans(corners: list[dict], gx, gy, curv) -> list[tuple[int, int, int]
             cut = p0 + int(np.argmin(np.abs(curv[p0 : p1 + 1]))) if p1 > p0 else p0
             spans[k - 1][2] = cut
             spans[k][0] = cut
+
+    # Widened kinks stop halfway to their neighbours' markers, and at a
+    # neighbour's span when it ends short of this marker.
+    half = int(KINK_HALF_SPAN_M / GRID_M)
+    measured = [list(s) for s in spans]
+    for k, (a, j, b) in enumerate(measured):
+        if (b - a) * GRID_M < MIN_SPAN_M:
+            i = at[k]
+            lo = hi = None
+            if k > 0:
+                prev_end = measured[k - 1][2]
+                lo = max((at[k - 1] + i) // 2, prev_end if prev_end < i else 0)
+            if k < n - 1:
+                next_start = measured[k + 1][0]
+                hi = min((i + at[k + 1]) // 2, next_start if next_start > i else last)
+            spans[k] = [max(lo or 0, i - half), i, min(last if hi is None else hi, i + half)]
     return [tuple(s) for s in spans]
 
 

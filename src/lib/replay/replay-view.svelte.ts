@@ -33,6 +33,8 @@ export const PLAYBACK_SPEEDS = [1, 2, 5, 10, 20, 50, 100] as const;
 export class ReplayView {
 	readonly engine = new TelemetryEngine();
 	readonly #params: () => ReplayParams;
+	readonly #search: () => URLSearchParams;
+	#startApplied = false;
 	#preparedSessionKey = "";
 
 	// ── Playback ────────────────────────────────────────────────────────
@@ -52,8 +54,9 @@ export class ReplayView {
 	trackCorners = $state<TrackCorner[]>([]);
 	#lastCornerLocation = "";
 
-	constructor(params: () => ReplayParams) {
+	constructor(params: () => ReplayParams, search: () => URLSearchParams = () => new URLSearchParams()) {
 		this.#params = params;
+		this.#search = search;
 
 		// Load the session whenever the route params change
 		$effect(() => {
@@ -88,6 +91,18 @@ export class ReplayView {
 			) {
 				this.globalTime = this.engine.minSessionTime;
 			}
+		});
+
+		// ?lap=N&driver=ID (from race analysis): start at that driver's lap N
+		$effect(() => {
+			if (this.#startApplied || this.engine.isLoading || !this.hasData || !this.focusedDriver) return;
+			this.#startApplied = true;
+			const lap = Number(this.#search().get("lap"));
+			if (!lap) return;
+			const driver = this.#search().get("driver");
+			if (driver && this.engine.driverList.includes(driver)) this.focusedDriver = driver;
+			const start = this.engine.getLapTelemetry(this.focusedDriver, lap)[0]?.session_time;
+			if (start != null) this.globalTime = start;
 		});
 
 		// Focus the winner (or first driver) once metadata loads
@@ -259,6 +274,7 @@ export class ReplayView {
 		this.#preciseTime = 0;
 		this.globalTime = 0;
 		this.focusedDriver = "";
+		this.#startApplied = false;
 		this.engine.dispose();
 	};
 }

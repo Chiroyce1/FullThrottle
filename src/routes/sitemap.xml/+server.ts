@@ -55,6 +55,13 @@ export const GET: RequestHandler = async ({ fetch }) => {
     <changefreq>monthly</changefreq>
     <priority>${priority}</priority>
   </url>`);
+				if (code === "r" || code === "s") {
+					urls.push(`  <url>
+    <loc>${SITE_URL}/race/${yearEntry.year}/${round.round}/${session.code}</loc>${lastmodTag}
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>`);
+				}
 			}
 		}
 	}

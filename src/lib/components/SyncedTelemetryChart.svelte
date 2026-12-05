@@ -1,8 +1,8 @@
-<script lang="ts">
-  import * as d3 from "d3";
+<script lang="ts" module>
   import type { TelemetryRow } from "$lib/types";
-  import type { Corner } from "$lib/telemetry/corners";
-  import { mode } from "mode-watcher";
+
+  /** Plot inset from the left and right edges, for rows that line up with the x axis. */
+  export const CHART_INSET = { left: 45, right: 16 };
 
   export interface ChartHighlight {
     start: number;
@@ -11,10 +11,13 @@
     label?: string;
   }
 
-  export interface ChartSeries {
-    data: TelemetryRow[];
+  export interface ChartSeries<D = TelemetryRow> {
+    data: D[];
     color: string;
     label: string;
+    /** Drawn thin underneath, left out of the legend and readout. */
+    muted?: boolean;
+    dashed?: boolean;
   }
 
   export interface CornerApexDriver {
@@ -30,16 +33,23 @@
     key: string;
     drivers: CornerApexDriver[];
   }
+</script>
+
+<script lang="ts" generics="T = TelemetryRow">
+  import * as d3 from "d3";
+  import type { Corner } from "$lib/telemetry/corners";
+  import { mode } from "mode-watcher";
 
   const {
     series = [],
     yAccessor,
-    xAccessor = (d: TelemetryRow) => d.session_time,
+    xAccessor = (d: T) => (d as TelemetryRow).session_time,
     label,
     xDomain,
     onZoom,
     hoverX,
     onHover,
+    onClick,
     highlights = [],
     highlightOpacity = 0.15,
     height = 120,
@@ -55,15 +65,23 @@
     showLegend = true,
     showCornerLabels = true,
     compact = false,
+    xTickFormat = (v: number) => (v >= 1000 ? (v / 1000).toFixed(1) + "k" : v.toFixed(0)) + "m",
+    yTickFormat = (v: number) => String(v),
+    formatValue,
+    yReversed = false,
+    points = false,
+    showReadout = true,
   } = $props<{
-    series: ChartSeries[];
-    yAccessor: (d: TelemetryRow) => number;
-    xAccessor?: (d: TelemetryRow) => number;
+    series: ChartSeries<T>[];
+    yAccessor: (d: T) => number;
+    xAccessor?: (d: T) => number;
     label: string;
     xDomain: [number, number] | null;
     onZoom: (xDomain: [number, number] | null) => void;
     hoverX?: number | null;
     onHover?: (x: number | null) => void;
+    /** A click (no drag) at x. */
+    onClick?: (x: number) => void;
     highlights?: ChartHighlight[];
     highlightOpacity?: number;
     height?: number;
@@ -81,6 +99,14 @@
     showCornerLabels?: boolean;
     /** Tighter label row and padding, for a short panel. */
     compact?: boolean;
+    xTickFormat?: (v: number) => string;
+    yTickFormat?: (v: number) => string;
+    formatValue?: (v: number) => string;
+    /** Smallest value at the top (positions, gaps). */
+    yReversed?: boolean;
+    /** A dot on every value of the series that aren't muted. */
+    points?: boolean;
+    showReadout?: boolean;
   }>();
 
   let width = $state(320);
@@ -91,7 +117,7 @@
   // Stacked charts share one distance axis: when filling, only the last
   // chart draws its labels and the others get the space back.
   const showXAxis = $derived(!fill || isLast);
-  const margin = $derived({ top: 10, right: 16, bottom: showXAxis ? 20 : 4, left: 45 });
+  const margin = $derived({ top: 10, right: CHART_INSET.right, bottom: showXAxis ? 20 : 4, left: CHART_INSET.left });
 
   const innerWidth = $derived(Math.max(0, width - margin.left - margin.right));
   const innerHeight = $derived(
@@ -140,25 +166,38 @@
     return d3
       .scaleLinear()
       .domain([active[0], active[1] + (span === 0 ? 1 : span * 0.05)])
-      .range([innerHeight, 0]);
+      .range(yReversed ? [0, innerHeight] : [innerHeight, 0]);
   });
 
   const line = $derived(
     d3
-      .line<TelemetryRow>()
+      .line<T>()
       .x((d) => xScale(xAccessor(d)))
       .y((d) => yScale(yAccessor(d)))
       .curve(d3.curveMonotoneX)
       .defined((d) => !isNaN(yAccessor(d))),
   );
 
+  const anyMuted = $derived(series.some((s: ChartSeries<T>) => s.muted));
   const paths = $derived(
-    series.map((s: ChartSeries) => ({
+    series.map((s: ChartSeries<T>, idx: number) => ({
       d: line(s.data) || "",
       color: s.color,
-      label: s.label,
+      muted: !!s.muted,
+      dashed: !!s.dashed,
+      // Comparison lines fade behind the first, unless the rest are muted.
+      opacity: s.muted || anyMuted || idx === 0 ? 1 : 0.7,
     })),
   );
+  const active = $derived(series.filter((s: ChartSeries<T>) => !s.muted));
+  const dots = $derived.by(() => {
+    if (!points) return [];
+    return active.flatMap((s: ChartSeries<T>) =>
+      s.data
+        .filter((d: T) => !isNaN(yAccessor(d)))
+        .map((d: T) => ({ x: xScale(xAccessor(d)), y: yScale(yAccessor(d)), color: s.color })),
+    );
+  });
 
   // ─── Drag-to-zoom state ────────────────────────────────────────────────
   // NOTE: all coordinates below are in INNER SVG space (post-margin)
@@ -216,7 +255,8 @@
     dragCurY = y;
   }
 
-  function handleMouseUp(_e: MouseEvent) {
+  /** A tap or click pins x; a sideways drag zooms; anything else (a vertical swipe) is ignored. */
+  function endDrag() {
     if (!isDragging) return;
     isDragging = false;
 
@@ -224,7 +264,7 @@
     const h = Math.abs(dragCurY - dragStartY);
 
     if (w < 6) {
-      // Tiny drag = just a click, ignore
+      if (h < 6) onClick?.(xScale.invert(dragStartX));
       return;
     }
 
@@ -261,28 +301,6 @@
     dragCurY = y;
   }
 
-  function handleTouchEnd(_e: TouchEvent) {
-    if (!isDragging) return;
-    isDragging = false;
-
-    const w = Math.abs(dragCurX - dragStartX);
-    const h = Math.abs(dragCurY - dragStartY);
-
-    if (w < 6) return;
-
-    const x1 = Math.min(dragStartX, dragCurX);
-    const x2 = Math.max(dragStartX, dragCurX);
-    onZoom([xScale.invert(x1), xScale.invert(x2)]);
-
-    if (!lockYAxis && h > 6) {
-      const y1 = Math.min(dragStartY, dragCurY);
-      const y2 = Math.max(dragStartY, dragCurY);
-      const yTop = yScale.invert(y1);
-      const yBottom = yScale.invert(y2);
-      localYDomain = [Math.min(yTop, yBottom), Math.max(yTop, yBottom)];
-    }
-  }
-
   function handleMouseLeave() {
     isDragging = false;
     if (onHover) onHover(null);
@@ -307,21 +325,20 @@
   // ─── Playhead + hover values ──────────────────────────────────────────
   const playheadX = $derived(hoverX != null ? xScale(hoverX) : null);
 
-  function getValueAt(trace: TelemetryRow[], x: number | null) {
+  /** The nearest sample's value at x; null where there is none (NaN marks gaps). */
+  function getValueAt(trace: T[], x: number | null): number | null {
     if (x == null || trace.length === 0) return null;
-    const bisect = d3.bisector((d: TelemetryRow) => xAccessor(d)).left;
+    const bisect = d3.bisector((d: T) => xAccessor(d)).left;
     const idx = bisect(trace, x);
     const d0 = trace[idx - 1],
       d1 = trace[idx];
-    if (!d0) return yAccessor(d1);
-    if (!d1) return yAccessor(d0);
-    return x - xAccessor(d0) > xAccessor(d1) - x
-      ? yAccessor(d1)
-      : yAccessor(d0);
+    const nearest = !d0 ? d1 : !d1 ? d0 : x - xAccessor(d0) > xAccessor(d1) - x ? d1 : d0;
+    const v = yAccessor(nearest);
+    return Number.isFinite(v) ? v : null;
   }
 
   const hoverValues = $derived(
-    series.map((s: ChartSeries) => ({
+    active.map((s: ChartSeries<T>) => ({
       value: getValueAt(s.data, hoverX ?? null),
       color: s.color,
       label: s.label,
@@ -401,6 +418,7 @@
     const out: { key: string; x: number; y: number; text: string; color: string }[] = [];
     for (const m of visibleApexes) {
       const fastest = m.drivers.find((d: { isFastest: boolean }) => d.isFastest) ?? m.drivers[0];
+      const tied = m.drivers.filter((d: { isFastest: boolean }) => d.isFastest).length > 1;
       const lowest = Math.max(...m.drivers.map((d: { py: number }) => d.py));
       const x = fastest.px;
       if (x - lastX < 26 && m.key !== activeCorner) continue;
@@ -410,7 +428,7 @@
         x,
         y: lowest > innerHeight - 16 ? Math.min(...m.drivers.map((d: { py: number }) => d.py)) - 8 : lowest + 14,
         text: String(Math.round(fastest.speed)),
-        color: fastest.color,
+        color: tied ? "var(--muted-foreground)" : fastest.color,
       });
     }
     return out;
@@ -431,9 +449,9 @@
         {label}
         {#if unit}<span class="ml-0.5 font-normal text-muted-foreground">{unit}</span>{/if}
       </span>
-      {#if showLegend && series.length > 1}
+      {#if showLegend && active.length > 1}
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          {#each series as s}
+          {#each active as s}
             <div class="flex items-center gap-1.5 shrink-0">
               <div
                 class="h-1.5 w-1.5 rounded-full"
@@ -450,14 +468,16 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-      {#each hoverValues as hv}
+      {#each showReadout ? hoverValues : [] as hv}
         {#if hv.value !== null}
           <span
             class="font-mono text-xs font-medium tabular-nums"
-            style={series.length > 1 ? `color:${hv.color}` : ""}
+            style={active.length > 1 ? `color:${hv.color}` : ""}
           >
-            {hv.value.toFixed(unit === "n" || label === "Gear" || label === "RPM" ? 0 : 1)}
-            {#if series.length === 1}{unit}{/if}
+            {formatValue
+              ? formatValue(hv.value)
+              : hv.value.toFixed(unit === "n" || label === "Gear" || label === "RPM" ? 0 : 1)}
+            {#if active.length === 1}{unit}{/if}
           </span>
         {/if}
       {/each}
@@ -468,7 +488,7 @@
     class={fill ? "relative min-h-0 flex-1" : "contents"}
     bind:clientHeight={plotHeight}
   >
-  {#if series.some((s: ChartSeries) => s.data.length > 0)}
+  {#if series.some((s: ChartSeries<T>) => s.data.length > 0)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <svg
       bind:this={svgRef}
@@ -478,13 +498,16 @@
       style="cursor: crosshair; touch-action: pan-y;"
       onmousedown={handleMouseDown}
       onmousemove={handleMouseMove}
-      onmouseup={handleMouseUp}
+      onmouseup={endDrag}
       onmouseleave={handleMouseLeave}
       ondblclick={handleDblClick}
       ontouchstart={handleTouchStart}
       ontouchmove={handleTouchMove}
-      ontouchend={handleTouchEnd}
-      ontouchcancel={handleTouchEnd}
+      ontouchend={endDrag}
+      ontouchcancel={() => {
+        isDragging = false;
+        onHover?.(null);
+      }}
     >
       <defs>
         <clipPath id={clipId}>
@@ -537,23 +560,27 @@
               alignment-baseline="middle"
               fill="var(--muted-foreground)"
               class="font-mono tabular-nums"
-              >{tick}</text
+              >{yTickFormat(tick)}</text
             >
           {/each}
         </g>
 
         <!-- Data lines -->
-        {#each paths as p, idx}
+        {#each paths as p}
           <path
             d={p.d}
             fill="none"
             stroke={p.color}
-            stroke-width="1.5"
+            stroke-width={p.muted ? 1 : 1.5}
+            stroke-dasharray={p.dashed ? "4,3" : undefined}
             stroke-linecap="round"
             stroke-linejoin="round"
-            opacity={idx === 0 ? 1 : 0.7}
+            opacity={p.opacity}
             clip-path={`url(#${clipId})`}
           />
+        {/each}
+        {#each dots as d}
+          <circle cx={d.x} cy={d.y} r="1.75" fill={d.color} clip-path={`url(#${clipId})`} />
         {/each}
 
         <!-- Corner markers -->
@@ -669,7 +696,7 @@
               fill="var(--muted-foreground)"
               class="font-mono tabular-nums"
             >
-              {tick >= 1000 ? (tick / 1000).toFixed(1) + "k" : tick.toFixed(0)}m
+              {xTickFormat(tick)}
             </text>
           {/each}
         </g>
