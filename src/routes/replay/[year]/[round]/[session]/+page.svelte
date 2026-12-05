@@ -10,6 +10,7 @@
 	import Leaderboard from "$lib/components/replay/Leaderboard.svelte";
 	import MapPanel from "$lib/components/replay/MapPanel.svelte";
 	import Speedometer from "$lib/components/replay/Speedometer.svelte";
+	import Timeline from "$lib/components/replay/Timeline.svelte";
 	import Transport from "$lib/components/replay/Transport.svelte";
 	import { ReplayView } from "$lib/replay/replay-view.svelte";
 	import { settings } from "$lib/settings";
@@ -72,16 +73,22 @@
 		{:else if view.hasData}
 			<!--
 				One layout for every size. DOM order is the narrow-screen order.
-				From xl: transport over the leaderboard (same column), driver over
-				the map, the speedometer inside the map panel beside the track,
-				lap traces under the map.
+				From xl: transport beside the driver panel, the time bar across the
+				full width under both (long sessions need the room), the leaderboard
+				under the transport, the map under the driver panel, the speedometer
+				inside the map panel beside the track, lap traces under the map.
 			-->
 			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,36rem)_minmax(0,1fr)]">
 				<div class="grid sm:col-span-2 xl:col-span-1">
 					<Transport {view} />
 				</div>
+				<div class="sm:col-span-2 xl:row-start-2">
+					<Timeline {view} />
+				</div>
 				{#if view.focusedDriver}
-					<DriverPanel {view} />
+					<div class="grid xl:col-start-2 xl:row-start-1">
+						<DriverPanel {view} />
+					</div>
 					{#if !isDesktop}
 						<div class="panel flex items-center justify-center p-4">
 							<Speedometer telemetry={view.focusedTelemetry} id={view.focusedDriver} />
