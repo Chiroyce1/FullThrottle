@@ -255,7 +255,8 @@
     dragCurY = y;
   }
 
-  function handleMouseUp(_e: MouseEvent) {
+  /** A tap or click pins x; a sideways drag zooms; anything else (a vertical swipe) is ignored. */
+  function endDrag() {
     if (!isDragging) return;
     isDragging = false;
 
@@ -263,7 +264,7 @@
     const h = Math.abs(dragCurY - dragStartY);
 
     if (w < 6) {
-      onClick?.(xScale.invert(dragStartX));
+      if (h < 6) onClick?.(xScale.invert(dragStartX));
       return;
     }
 
@@ -300,31 +301,6 @@
     dragCurY = y;
   }
 
-  function handleTouchEnd(_e: TouchEvent) {
-    if (!isDragging) return;
-    isDragging = false;
-
-    const w = Math.abs(dragCurX - dragStartX);
-    const h = Math.abs(dragCurY - dragStartY);
-
-    if (w < 6) {
-      onClick?.(xScale.invert(dragStartX));
-      return;
-    }
-
-    const x1 = Math.min(dragStartX, dragCurX);
-    const x2 = Math.max(dragStartX, dragCurX);
-    onZoom([xScale.invert(x1), xScale.invert(x2)]);
-
-    if (!lockYAxis && h > 6) {
-      const y1 = Math.min(dragStartY, dragCurY);
-      const y2 = Math.max(dragStartY, dragCurY);
-      const yTop = yScale.invert(y1);
-      const yBottom = yScale.invert(y2);
-      localYDomain = [Math.min(yTop, yBottom), Math.max(yTop, yBottom)];
-    }
-  }
-
   function handleMouseLeave() {
     isDragging = false;
     if (onHover) onHover(null);
@@ -349,17 +325,16 @@
   // ─── Playhead + hover values ──────────────────────────────────────────
   const playheadX = $derived(hoverX != null ? xScale(hoverX) : null);
 
-  function getValueAt(trace: T[], x: number | null) {
+  /** The nearest sample's value at x; null where there is none (NaN marks gaps). */
+  function getValueAt(trace: T[], x: number | null): number | null {
     if (x == null || trace.length === 0) return null;
     const bisect = d3.bisector((d: T) => xAccessor(d)).left;
     const idx = bisect(trace, x);
     const d0 = trace[idx - 1],
       d1 = trace[idx];
-    if (!d0) return yAccessor(d1);
-    if (!d1) return yAccessor(d0);
-    return x - xAccessor(d0) > xAccessor(d1) - x
-      ? yAccessor(d1)
-      : yAccessor(d0);
+    const nearest = !d0 ? d1 : !d1 ? d0 : x - xAccessor(d0) > xAccessor(d1) - x ? d1 : d0;
+    const v = yAccessor(nearest);
+    return Number.isFinite(v) ? v : null;
   }
 
   const hoverValues = $derived(
@@ -494,7 +469,7 @@
 
     <div class="flex shrink-0 items-center gap-2 sm:gap-3">
       {#each showReadout ? hoverValues : [] as hv}
-        {#if hv.value !== null && !isNaN(hv.value)}
+        {#if hv.value !== null}
           <span
             class="font-mono text-xs font-medium tabular-nums"
             style={active.length > 1 ? `color:${hv.color}` : ""}
@@ -523,13 +498,13 @@
       style="cursor: crosshair; touch-action: pan-y;"
       onmousedown={handleMouseDown}
       onmousemove={handleMouseMove}
-      onmouseup={handleMouseUp}
+      onmouseup={endDrag}
       onmouseleave={handleMouseLeave}
       ondblclick={handleDblClick}
       ontouchstart={handleTouchStart}
       ontouchmove={handleTouchMove}
-      ontouchend={handleTouchEnd}
-      ontouchcancel={handleTouchEnd}
+      ontouchend={endDrag}
+      ontouchcancel={() => (isDragging = false)}
     >
       <defs>
         <clipPath id={clipId}>

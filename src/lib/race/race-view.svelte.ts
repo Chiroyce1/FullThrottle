@@ -77,6 +77,9 @@ function outOfRace(status: string | null): string | null {
 	return "DNF";
 }
 
+/** Classified position for sorting; unranked entries go last. */
+const rank = (position: unknown) => Number(position) || Infinity;
+
 const FLAG_LABEL: Partial<Record<LapFlag, string>> = { sc: "SC", vsc: "VSC", red: "Red flag" };
 const MUTED = "var(--border-strong)";
 
@@ -113,7 +116,6 @@ export interface RaceParams {
 
 export class RaceView {
 	readonly #params: () => RaceParams;
-	#token = 0;
 
 	meta = $state.raw<TelemetryMeta | null>(null);
 	analysis = $state.raw<Analysis | null>(null);
@@ -132,15 +134,22 @@ export class RaceView {
 		this.#params = params;
 		$effect(() => {
 			const { year, round, session } = this.#params();
-			if (year && round && session) this.#load(year, round, session);
+			if (!year || !round || !session) return;
+			// A new race (or leaving the page) cancels the previous load's downloads.
+			const controller = new AbortController();
+			this.#load(year, round, session, controller.signal);
+			return () => controller.abort();
 		});
 	}
 
-	async #load(year: string, round: string, session: string) {
-		const token = ++this.#token;
+	async #load(year: string, round: string, session: string, signal: AbortSignal) {
 		this.isLoading = true;
 		this.error = null;
+		this.meta = null;
 		this.analysis = null;
+		this.hoverLap = null;
+		this.pinnedLap = null;
+		this.xDomain = null;
 		if (!["r", "s"].includes(normalizeReplaySessionCode(session))) {
 			this.error = "Race analysis covers races and sprints.";
 			this.isLoading = false;
@@ -149,25 +158,23 @@ export class RaceView {
 		const filename = getReplayFilename(year, round, session);
 		try {
 			const [meta, rows] = await Promise.all([
-				fetch(generateJsonUrl(year, filename)).then((r) => {
+				fetch(generateJsonUrl(year, filename), { signal }).then((r) => {
 					if (!r.ok) throw new Error(`No session data (${r.status})`);
 					return r.json() as Promise<TelemetryMeta>;
 				}),
-				loadRaceColumns(generateParquetUrl(year, filename)),
+				loadRaceColumns(generateParquetUrl(year, filename), signal),
 			]);
-			if (token !== this.#token) return;
+			if (signal.aborted) return;
 			const analysis = analyse(rows, meta);
 			this.meta = meta;
 			this.analysis = analysis;
 			this.selected = this.drivers.slice(0, 3).map((d) => d.id);
-			this.xDomain = null;
-			this.pinnedLap = null;
 		} catch (e) {
-			if (token !== this.#token) return;
+			if (signal.aborted) return;
 			console.error("Race analysis failed to load", e);
 			this.error = e instanceof Error ? e.message : String(e);
 		} finally {
-			if (token === this.#token) this.isLoading = false;
+			if (!signal.aborted) this.isLoading = false;
 		}
 	}
 
@@ -193,7 +200,7 @@ export class RaceView {
 		const hasGrid = Object.values(meta.drivers).some((d) => d.grid > 0);
 		const order = this.hasResults
 			? [...meta.session_results!]
-					.sort((x, y) => Number(x.position) - Number(y.position))
+					.sort((x, y) => rank(x.position) - rank(y.position))
 					.map((r) => ({ id: r.driver, position: Number(r.position) || null, out: outOfRace(r.status) }))
 			: roadOrder(a.ends).map((id, i) => ({ id, position: i + 1, out: null }));
 		return order.flatMap(({ id, position, out }) => {
