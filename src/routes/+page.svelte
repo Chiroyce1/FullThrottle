@@ -1,5 +1,6 @@
 <script lang="ts">
 	import SEO from "$lib/components/SEO.svelte";
+	import ProductCarousel, { type Slide } from "$lib/components/ProductCarousel.svelte";
 	import SessionPicker from "$lib/components/SessionPicker.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { Badge } from "$lib/components/ui/badge";
@@ -23,6 +24,33 @@
 		if (!latestRoundEntry || !latestSessionEntry) return null;
 		return `${latestRoundEntry.name} · ${latestSessionEntry.label}`;
 	});
+
+	const slides: Slide[] = $derived([
+		{
+			title: "Telemetry",
+			pitch: "Compare laps across drivers, sessions and seasons.",
+			href: "/telemetry",
+			cta: "Open telemetry",
+			image: "/dashboard_preview.png",
+			alt: "FullThrottle telemetry: speed and throttle traces for two drivers, corner speeds and a track map",
+		},
+		{
+			title: "Session replay",
+			pitch: "Rewatch any session with live timing and the whole field on the map.",
+			href: latestReplayUrl ?? "#replay",
+			cta: "Open replay",
+			image: "/replay_preview.png",
+			alt: "FullThrottle session replay: live timing, the field on the track map and a driver's lap traces",
+		},
+		{
+			title: "Race analysis",
+			pitch: "Lap times, gaps and tyre strategy for the whole field.",
+			href: "/race",
+			cta: "Open race analysis",
+			image: "/race_preview.png",
+			alt: "FullThrottle race analysis: lap times with the safety car shaded, tyre stints and the classification",
+		},
+	]);
 
 	const features = [
 		{
@@ -52,7 +80,7 @@
 		},
 		{
 			title: "Race analysis",
-			desc: "Lap-by-lap pace for the whole field, broken down by tyre stint.",
+			desc: "Lap times, gaps and positions for the whole field on one lap axis, with every tyre stint.",
 			live: true,
 		},
 	] as const;
@@ -93,8 +121,8 @@
 
 			<div class="flex flex-col gap-4 lg:pb-1.5">
 				<p class="max-w-md text-lg text-muted-foreground">
-					F1 telemetry and session replays in your browser. Compare any two
-					laps, or rewatch a race with live timing.
+					F1 telemetry, session replays and race analysis in your browser.
+					Compare any two laps, rewatch a race, or see how it was won.
 				</p>
 				<div class="flex flex-wrap items-center gap-2">
 					<Button href="/telemetry" size="lg">
@@ -111,21 +139,7 @@
 			</div>
 		</div>
 
-		<!-- Product shot -->
-		<div class="relative mx-auto mt-8 max-w-6xl px-4 sm:px-6">
-			<a
-				href="/telemetry"
-				class="product-shot group block overflow-hidden rounded-xl border border-border-strong bg-card p-1.5"
-				aria-label="Open the telemetry dashboard"
-			>
-				<img
-					src="/dashboard_preview.png"
-					alt="FullThrottle telemetry: speed and throttle traces for two drivers, corner speeds and a track map"
-					class="block aspect-[16/9] w-full rounded-md object-cover object-top"
-					loading="eager"
-				/>
-			</a>
-		</div>
+		<ProductCarousel {slides} />
 	</section>
 
 	<!-- ─── Replay ───────────────────────────────────────────────────────── -->
@@ -199,19 +213,5 @@
 			transparent 70%
 		);
 		pointer-events: none;
-	}
-
-	.product-shot {
-		box-shadow:
-			0 0 0 1px color-mix(in srgb, var(--foreground) 3%, transparent),
-			0 30px 80px -20px rgb(0 0 0 / 0.5);
-		mask-image: linear-gradient(to bottom, black 85%, transparent);
-		transition: border-color 0.2s ease;
-	}
-	.product-shot:hover {
-		border-color: color-mix(in srgb, var(--foreground) 20%, transparent);
-	}
-	:global(:root:not(.dark)) .product-shot {
-		box-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.18);
 	}
 </style>

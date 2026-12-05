@@ -1,4 +1,4 @@
-import { test, type Page } from "@playwright/test";
+import { test, type Browser, type Page } from "@playwright/test";
 
 // Brazil 2026 race, lap 67: VER against NOR.
 const COMPARISON = "/telemetry?s=2026~20~r~3~67,2026~20~r~1~67";
@@ -17,6 +17,48 @@ async function capture(page: Page, path: string) {
 test("landing preview (static/dashboard_preview.png)", async ({ browser }) => {
 	const page = await browser.newPage({ viewport: { width: 1391, height: 781 }, deviceScaleFactor: 2 });
 	await capture(page, "static/dashboard_preview.png");
+});
+
+// Landing carousel: replay and race analysis of Las Vegas 2026 (it has safety car data), dark.
+async function darkPage(browser: Browser) {
+	const page = await browser.newPage({ viewport: { width: 1391, height: 781 }, deviceScaleFactor: 2, colorScheme: "dark" });
+	await page.addInitScript(() => localStorage.setItem("mode-watcher-mode", "dark"));
+	return page;
+}
+
+test("replay preview (static/replay_preview.png)", async ({ browser }) => {
+	test.setTimeout(120_000);
+	const page = await darkPage(browser);
+	await page.goto("/replay/2026/21/r");
+	const scrubber = page.getByLabel("Session time");
+	await scrubber.waitFor({ timeout: 60_000 });
+	// Before the safety car (field spread out), Verstappen focused, lap traces open.
+	await scrubber.evaluate((el: HTMLInputElement) => {
+		el.value = String(Number(el.min) + (Number(el.max) - Number(el.min)) * 0.35);
+		el.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await page.getByRole("button", { name: /Verstappen/ }).first().click();
+	const traces = page.getByRole("button", { name: "Show lap traces" });
+	if (await traces.isVisible()) await traces.click();
+	await page.waitForLoadState("networkidle");
+	await page.evaluate(() => document.fonts.ready);
+	await page.waitForTimeout(800);
+	await page.screenshot({ path: "static/replay_preview.png" });
+});
+
+test("race analysis preview (static/race_preview.png)", async ({ browser }) => {
+	test.setTimeout(120_000);
+	const page = await darkPage(browser);
+	await page.goto("/race/2026/21/r");
+	const chart = page.getByRole("group", { name: "Race chart" }).locator("svg").first();
+	await chart.locator("path[stroke]").first().waitFor({ timeout: 60_000 });
+	await page.waitForLoadState("networkidle");
+	await page.evaluate(() => document.fonts.ready);
+	// Pin a lap after the safety car so the readout shows values and links.
+	const box = (await chart.boundingBox())!;
+	await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.5);
+	await page.waitForTimeout(600);
+	await page.screenshot({ path: "static/race_preview.png" });
 });
 
 // Link previews (og:image): the landing hero's wordmark and pitch over the
