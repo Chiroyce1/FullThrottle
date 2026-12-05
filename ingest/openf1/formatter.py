@@ -16,7 +16,7 @@ def build_driver_metadata(
     session_start: datetime
 ) -> dict:
     """Compile driver profile, valid laps with sectors, and pit stop events."""
-    res_entry = results_by_num.get(dnum, {})
+    res_entry = results_by_num.get(str(dnum), {})
     final_pos = -1
     grid_pos = 0
 

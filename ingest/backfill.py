@@ -21,6 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fastf1
 from enrichments.weather import add_weather
 from enrichments.results import add_results
+from enrichments.official import add_official_results, fetch_official_results, needs_official
+from openf1.client import OpenF1Client
 
 RD_PATTERN = re.compile(r"f1_(\d+)_rd(\d+)_([a-z0-9]+)\.json$")
 TEST_PATTERN = re.compile(r"f1_(\d+)_test(\d+)_(day\d+)\.json$")
@@ -50,6 +52,7 @@ def load_for_session(info):
 def backfill_all(data_dir, force=False, dry_run=False, year=None, rounds=None):
     files = sorted(f for f in os.listdir(data_dir) if f.endswith(".json"))
     filled, skipped, failed = 0, 0, 0
+    client = OpenF1Client()
 
     for fname in files:
         info = parse_filename(fname)
@@ -63,6 +66,20 @@ def backfill_all(data_dir, force=False, dry_run=False, year=None, rounds=None):
         path = os.path.join(data_dir, fname)
         with open(path) as f:
             meta = json.load(f)
+
+        # Official results publish hours after a session: retry until they are in.
+        if "round" in info and needs_official(meta, info["code"]):
+            if dry_run:
+                print(f"would fill {fname}: official results")
+            else:
+                results = fetch_official_results(client, info["year"], info["round"], info["code"])
+                if add_official_results(meta, results):
+                    print(f"fill {fname}: official results")
+                    with open(path, "w") as f:
+                        json.dump(meta, f, indent=4)
+                    filled += 1
+                else:
+                    print(f"{fname}: official results not published yet")
 
         # Each writer overwrites its own block, so skipping files that
         # already have both blocks is purely a speed shortcut.
