@@ -44,6 +44,7 @@ const LOCATION_OVERRIDES: Record<string, string> = {
 	bahrain: "sakhir",
 	"monte carlo": "monaco",
 	"kuala lumpur": "sepang",
+	"yas marina": "yas_island",
 };
 
 function locationToFilename(location: string): string {

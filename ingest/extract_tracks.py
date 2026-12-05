@@ -21,6 +21,7 @@ CANONICAL_OVERRIDES = {
     "bahrain": "sakhir",
     "monte carlo": "monaco",
     "kuala lumpur": "sepang",
+    "yas marina": "yas_island",
 }
 
 
