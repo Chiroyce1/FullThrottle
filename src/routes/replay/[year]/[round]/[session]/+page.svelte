@@ -79,14 +79,14 @@
 				inside the map panel beside the track, lap traces under the map.
 			-->
 			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,36rem)_minmax(0,1fr)]">
-				<div class="grid sm:col-span-2 xl:col-span-1">
+				<div class="grid min-w-0 sm:col-span-2 xl:col-span-1">
 					<Transport {view} />
 				</div>
 				<div class="sm:col-span-2 xl:row-start-2">
 					<Timeline {view} />
 				</div>
 				{#if view.focusedDriver}
-					<div class="grid xl:col-start-2 xl:row-start-1">
+					<div class="grid min-w-0 xl:col-start-2 xl:row-start-1">
 						<DriverPanel {view} />
 					</div>
 					{#if !isDesktop}

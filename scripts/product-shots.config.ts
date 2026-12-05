@@ -2,6 +2,8 @@
  * Recaptures the product screenshots in static/ from the running app:
  *   bunx playwright test -c scripts/product-shots.config.ts
  * Run it after visible changes to the telemetry page.
+ * Then refresh the landing carousel's WebP copies of each *_preview.png:
+ *   cwebp -q 82 x.png -o x.webp && cwebp -q 82 -resize 1400 0 x.png -o x-1400.webp
  */
 import { defineConfig } from "@playwright/test";
 

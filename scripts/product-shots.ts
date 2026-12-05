@@ -76,7 +76,7 @@ test("social card (static/og.png)", async ({ browser }) => {
 						<p style="margin:0;font-size:18px;color:var(--muted-foreground)">Built by <span style="color:var(--foreground);font-weight:500">chiroyce</span></p>
 						<h1 style="margin:10px 0 0;font-size:104px;line-height:0.9;font-weight:800;letter-spacing:-0.045em;color:var(--foreground)">Full<span style="color:var(--primary)">Throttle</span></h1>
 					</div>
-					<p style="margin:0 0 6px;max-width:400px;font-size:24px;line-height:1.35;color:var(--muted-foreground)">F1 telemetry and session replays in your browser.</p>
+					<p style="margin:0 0 6px;max-width:400px;font-size:24px;line-height:1.35;color:var(--muted-foreground)">F1 telemetry, session replays and race analysis in your browser.</p>
 				</div>
 				<div style="position:absolute;left:64px;top:232px;width:1180px;padding:6px;border:1px solid var(--border-strong);border-radius:12px;background:var(--card)">
 					<img src="/dashboard_preview.png" style="display:block;width:100%;border-radius:6px">

@@ -31,7 +31,7 @@
 			pitch: "Compare laps across drivers, sessions and seasons.",
 			href: "/telemetry",
 			cta: "Open telemetry",
-			image: "/dashboard_preview.png",
+			image: "/dashboard_preview",
 			alt: "FullThrottle telemetry: speed and throttle traces for two drivers, corner speeds and a track map",
 		},
 		{
@@ -39,7 +39,7 @@
 			pitch: "Rewatch any session with live timing and the whole field on the map.",
 			href: latestReplayUrl ?? "#replay",
 			cta: "Open replay",
-			image: "/replay_preview.png",
+			image: "/replay_preview",
 			alt: "FullThrottle session replay: live timing, the field on the track map and a driver's lap traces",
 		},
 		{
@@ -47,7 +47,7 @@
 			pitch: "Lap times, gaps and tyre strategy for the whole field.",
 			href: "/race",
 			cta: "Open race analysis",
-			image: "/race_preview.png",
+			image: "/race_preview",
 			alt: "FullThrottle race analysis: lap times with the safety car shaded, tyre stints and the classification",
 		},
 	]);
@@ -87,7 +87,13 @@
 </script>
 
 <svelte:head>
-	<link rel="preload" as="image" href="/dashboard_preview.png" />
+	<link
+		rel="preload"
+		as="image"
+		href="/dashboard_preview.webp"
+		imagesrcset="/dashboard_preview-1400.webp 1400w, /dashboard_preview.webp 2782w"
+		imagesizes="(min-width: 1152px) 1092px, calc(100vw - 2rem)"
+	/>
 </svelte:head>
 
 <SEO route="home" />
