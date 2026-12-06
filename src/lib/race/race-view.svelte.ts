@@ -5,6 +5,7 @@
  *
  * Must be constructed during component initialisation (registers effects).
  */
+import posthog from "posthog-js";
 import { generateJsonUrl, generateParquetUrl } from "$lib";
 import type { ChartHighlight, ChartSeries } from "$lib/components/SyncedTelemetryChart.svelte";
 import { loadRaceColumns } from "$lib/parquet";
@@ -156,6 +157,7 @@ export class RaceView {
 			return;
 		}
 		const filename = getReplayFilename(year, round, session);
+		const t0 = performance.now();
 		try {
 			const [meta, rows] = await Promise.all([
 				fetch(generateJsonUrl(year, filename), { signal }).then((r) => {
@@ -169,6 +171,11 @@ export class RaceView {
 			this.meta = meta;
 			this.analysis = analysis;
 			this.selected = this.drivers.slice(0, 3).map((d) => d.id);
+			posthog.capture("race_loaded", {
+				session: filename,
+				drivers: this.drivers.length,
+				totalMs: Math.round(performance.now() - t0),
+			});
 		} catch (e) {
 			if (signal.aborted) return;
 			console.error("Race analysis failed to load", e);
