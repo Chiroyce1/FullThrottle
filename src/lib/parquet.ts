@@ -1,5 +1,6 @@
 import { browser } from "$app/environment";
 import type { CompoundType } from "$lib/types";
+import type { AsyncBuffer } from "hyparquet";
 
 type Hyparquet = typeof import("hyparquet");
 
@@ -51,6 +52,20 @@ export interface RaceRow {
 	track_status: number;
 }
 
+/**
+ * After `signal` aborts, range reads never settle instead of rejecting.
+ * hyparquet starts several reads at once and awaits them one by one, so
+ * rejections would surface as unhandled errors; pending reads are just dropped.
+ */
+export function abortQuietly(file: AsyncBuffer, signal: AbortSignal): AsyncBuffer {
+	const never = new Promise<never>(() => {});
+	return {
+		byteLength: file.byteLength,
+		slice: (start, end) =>
+			Promise.resolve(file.slice(start, end)).catch((e) => (signal.aborted ? never : Promise.reject(e))),
+	};
+}
+
 // Reads only RACE_COLUMNS via range requests; falls back to one full download.
 export async function loadRaceColumns(url: string, signal?: AbortSignal): Promise<RaceRow[]> {
 	const { parquetReadObjects, asyncBufferFromUrl, cachedAsyncBuffer, compressors } =
@@ -61,9 +76,8 @@ export async function loadRaceColumns(url: string, signal?: AbortSignal): Promis
 		const head = await fetch(url, { method: "HEAD", signal });
 		const byteLength = Number(head.headers.get("content-length"));
 		if (!head.ok || !byteLength) throw new Error(`HEAD ${head.status}`);
-		const file = cachedAsyncBuffer(
-			await asyncBufferFromUrl({ url: head.url, byteLength, requestInit: { signal } }),
-		);
+		const remote = await asyncBufferFromUrl({ url: head.url, byteLength, requestInit: { signal } });
+		const file = cachedAsyncBuffer(signal ? abortQuietly(remote, signal) : remote);
 		return (await parquetReadObjects({ file, columns, compressors })) as RaceRow[];
 	} catch (e) {
 		if (signal?.aborted) throw e;
