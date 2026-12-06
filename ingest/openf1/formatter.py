@@ -4,6 +4,7 @@ Metadata formatting and JSON sidecar compilation matching FastF1 core.py structu
 
 from datetime import datetime
 import pandas as pd
+from .stints import stint_for_lap
 
 
 def build_driver_metadata(
@@ -38,6 +39,7 @@ def build_driver_metadata(
     if not laps_df.empty:
         dlaps = laps_df[laps_df["driver_number"] == dnum].sort_values("lap_number")
         min_lap_duration = dlaps["lap_duration"].dropna().min() if not dlaps.empty else None
+        drv_stints = stints_df[stints_df["driver_number"] == dnum] if not stints_df.empty else pd.DataFrame()
 
         for _, lrow in dlaps.iterrows():
             ldur = lrow.get("lap_duration")
@@ -50,19 +52,7 @@ def build_driver_metadata(
             s3 = float(lrow["duration_sector_3"]) if pd.notna(lrow.get("duration_sector_3")) else None
 
             # Find compound & tyre life for this lap
-            cmpd = "UNKNOWN"
-            tlife = lnum
-            if not stints_df.empty:
-                dst = stints_df[
-                    (stints_df["driver_number"] == dnum) &
-                    (stints_df["lap_start"] <= lnum) &
-                    (stints_df["lap_end"] >= lnum)
-                ]
-                if not dst.empty:
-                    s_row = dst.iloc[0]
-                    cmpd = str(s_row.get("compound", "UNKNOWN")).upper()
-                    age_at_start = int(s_row.get("tyre_age_at_start", 0) or 0)
-                    tlife = age_at_start + (lnum - int(s_row.get("lap_start", 1))) + 1
+            _, cmpd, tlife = stint_for_lap(drv_stints, lnum)
 
             # Lap start time in seconds relative to session start
             lap_start_sec = None

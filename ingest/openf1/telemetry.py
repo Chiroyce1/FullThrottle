@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from .constants import OPENF1_BASE
 from .client import OpenF1Client
+from .stints import stint_for_lap
 
 
 def build_track_status_timeline(race_control_raw: list, session_start: datetime) -> pd.DataFrame:
@@ -165,18 +166,7 @@ def build_driver_telemetry(
         tyre_life_col = []
 
         for _, lrow in drv_laps.iterrows():
-            lnum = int(lrow["lap_number"])
-            stint_num = 1
-            compound = "UNKNOWN"
-            tyre_life = lnum
-            if not drv_stints.empty:
-                match_stint = drv_stints[(drv_stints["lap_start"] <= lnum) & (drv_stints["lap_end"] >= lnum)]
-                if not match_stint.empty:
-                    s = match_stint.iloc[0]
-                    stint_num = int(s.get("stint_number", 1))
-                    compound = str(s.get("compound", "UNKNOWN")).upper()
-                    age_at_start = int(s.get("tyre_age_at_start", 0) or 0)
-                    tyre_life = age_at_start + (lnum - int(s.get("lap_start", 1))) + 1
+            stint_num, compound, tyre_life = stint_for_lap(drv_stints, int(lrow["lap_number"]))
 
             stint_col.append(stint_num)
             compound_col.append(compound)
@@ -239,7 +229,8 @@ def build_driver_telemetry(
     drv_intervals = intervals_df[intervals_df["driver_number"] == driver_num].copy() if not intervals_df.empty else pd.DataFrame()
     if not drv_intervals.empty:
         drv_intervals["date"] = pd.to_datetime(drv_intervals["date"], format="ISO8601")
-        drv_intervals["time_gap"] = drv_intervals["interval"].fillna(0.0)
+        # A lapped car's interval is text ("+1 LAP"): no time gap for it.
+        drv_intervals["time_gap"] = pd.to_numeric(drv_intervals["interval"], errors="coerce").fillna(0.0)
         drv_intervals = drv_intervals.dropna(subset=["date"]).sort_values("date")
         if not drv_intervals.empty:
             df_merged = pd.merge_asof(

@@ -194,6 +194,37 @@ class TestOpenF1Pipeline(unittest.TestCase):
 
         self.assertEqual(df["lap_number"].tolist(), [0, 1, 1])
 
+    def test_lapped_interval_text_keeps_the_driver(self):
+        """
+        A lapped car's interval comes as text. Pérez's, from the 2026 Abu
+        Dhabi race (session 11436): it used to drop his telemetry entirely.
+        """
+        session_start = datetime(2026, 12, 6, 14, 31, 0, tzinfo=timezone.utc)
+        times = ["31:20.100", "32:16.900", "32:34.700"]
+        car_data = [
+            {"date": f"2026-12-06T14:{t}Z", "speed": 200, "rpm": 11000, "n_gear": 6, "throttle": 100, "brake": 0, "drs": 0}
+            for t in times
+        ]
+        location_data = [{"date": f"2026-12-06T14:{t}Z", "x": 10.0, "y": 20.0, "z": 0.0} for t in times]
+        intervals_df = pd.DataFrame([
+            {"date": "2026-12-06T14:31:20.078000+00:00", "driver_number": 11, "gap_to_leader": "+2 LAPS", "interval": 54.089},
+            {"date": "2026-12-06T14:32:16.890000+00:00", "driver_number": 11, "gap_to_leader": "+2 LAPS", "interval": "+1 LAP"},
+            {"date": "2026-12-06T14:32:34.638000+00:00", "driver_number": 11, "gap_to_leader": "+2 LAPS", "interval": 54.089},
+        ])
+
+        df = build_driver_telemetry(
+            client=MockOpenF1Client(car_data=car_data, location_data=location_data),
+            session_key=11436,
+            driver={"driver_number": 11},
+            session_start=session_start,
+            laps_df=pd.DataFrame(),
+            stints_df=pd.DataFrame(),
+            intervals_df=intervals_df,
+            pos_df=pd.DataFrame()
+        )
+
+        np.testing.assert_allclose(df["time_gap"].tolist(), [54.089, 0.0, 54.089], rtol=1e-6)
+
 
 if __name__ == "__main__":
     unittest.main()
