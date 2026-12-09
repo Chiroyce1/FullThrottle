@@ -20,10 +20,12 @@ import { applyDynamicNeighborGaps, estimateLapLengthMeters } from "$lib/telemetr
 import { downsampleTraces } from "$lib/telemetry/downsample";
 import { classifiedLaps, raceLaps, relabelLaps } from "$lib/telemetry/race-laps";
 import { getParquetRuntime } from "$lib/parquet";
+import { fetchBytes, type CacheStatus } from "$lib/data-cache";
 import { statusTimeline } from "$lib/telemetry/track-status";
 
 export interface LoadBenchmark {
 	fetchMs: number;
+	cache: CacheStatus;
 	parseMs: number;
 	analysisMs: number;
 	totalMs: number;
@@ -218,9 +220,8 @@ export class TelemetryEngine {
 			}
 
 			const tFetch = now();
-			const res = await fetch(parquetUrl, { signal: controller.signal });
-			if (!res.ok) throw new Error(`Failed to fetch ${parquetUrl}`);
-			let buffer: ArrayBuffer | null = await res.arrayBuffer();
+			const fetched = await fetchBytes(parquetUrl, controller.signal);
+			let buffer: ArrayBuffer | null = fetched.buffer;
 			if (token !== this.loadToken) return;
 			const fetchMs = now() - tFetch;
 			await yieldToPaint();
@@ -357,6 +358,7 @@ export class TelemetryEngine {
 
 			this.benchmark = {
 				fetchMs: Math.round(fetchMs * 100) / 100,
+				cache: fetched.cache,
 				parseMs: Math.round(parseMs * 100) / 100,
 				analysisMs: Math.round(analysisMs * 100) / 100,
 				totalMs: Math.round((now() - t0) * 100) / 100,
@@ -368,7 +370,7 @@ export class TelemetryEngine {
 				? `${this.metadata.session_info.year ?? ""} ${this.metadata.session_info.name} ${this.metadata.session_info.type}`
 				: parquetUrl;
 			console.log(
-				`[TelemetryEngine] Loaded "${sessionLabel}": ${this.uniqueDrivers.length} drivers, ${this.totalRows.toLocaleString()} rows in ${this.benchmark.totalMs}ms`,
+				`[TelemetryEngine] Loaded "${sessionLabel}": ${this.uniqueDrivers.length} drivers, ${this.totalRows.toLocaleString()} rows in ${this.benchmark.totalMs}ms (cache: ${this.benchmark.cache})`,
 			);
 
 			posthog.capture("session_loaded", {
@@ -377,6 +379,7 @@ export class TelemetryEngine {
 				drivers: this.uniqueDrivers.length,
 				rows: this.totalRows,
 				fetchMs: this.benchmark.fetchMs,
+				cache: this.benchmark.cache,
 				parseMs: this.benchmark.parseMs,
 				analysisMs: this.benchmark.analysisMs,
 				totalMs: this.benchmark.totalMs,
