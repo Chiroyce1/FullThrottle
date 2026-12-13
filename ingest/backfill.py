@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fastf1
 from enrichments.weather import add_weather
 from enrichments.results import add_results
-from enrichments.official import add_official_results, fetch_official_results, needs_official
+from enrichments.official import add_official_results, fetch_official_results
+from results_pending import needs_official
 from openf1.client import OpenF1Client
 
 RD_PATTERN = re.compile(r"f1_(\d+)_rd(\d+)_([a-z0-9]+)\.json$")

@@ -24,15 +24,6 @@ def fetch_official_results(client, year, round_id, session_code) -> list:
         return []
 
 
-def needs_official(meta: dict, session_code: str) -> bool:
-    if session_code not in ENDPOINTS:
-        return False
-    if not meta.get("session_results"):
-        return True
-    drivers = meta.get("drivers", {}).values()
-    return session_code in ("r", "s") and all(not d.get("grid") for d in drivers)
-
-
 def add_official_results(meta: dict, results: list) -> bool:
     """Fills a missing classification, and each driver's grid and finishing position. False if no results."""
     if not results:

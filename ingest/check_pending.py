@@ -2,7 +2,7 @@
 Zero-dependency pre-flight check for GitHub Actions telemetry sync.
 Uses only standard library (urllib, json) to complete in <1 second.
 Checks whether any scheduled F1 session has finished and is missing from
-static/metadata.json.
+static/metadata.json, or was saved recently without its official results.
 
 The schedule check uses session dates/times, not just the race date, so
 Friday/Saturday practice and qualifying sessions trigger the pipeline before
@@ -21,8 +21,10 @@ from datetime import datetime, timezone
 
 try:
     from schedule_utils import pending_sessions
+    from results_pending import sessions_missing_results
 except ImportError:  # Also support `python -m ingest.check_pending`
     from ingest.schedule_utils import pending_sessions
+    from ingest.results_pending import sessions_missing_results
 
 JOLPICA_BASE = "https://api.jolpi.ca/ergast/f1"
 
@@ -54,10 +56,10 @@ def fetch_json(url):
         return json.loads(resp.read().decode("utf-8"))
 
 def check_pending(year=2026, now=None):
+    """(run the pipeline?, new sessions to ingest, saved sessions still missing official results)."""
     here = os.path.dirname(os.path.abspath(__file__))
     metadata_path = os.path.abspath(os.path.join(here, "..", "static", "metadata.json"))
     processed = get_processed_sessions(metadata_path, year)
-
     now_utc = now or datetime.now(timezone.utc)
 
     # 1. Fetch Jolpica race calendar
@@ -66,22 +68,25 @@ def check_pending(year=2026, now=None):
         races = data.get("MRData", {}).get("RaceTable", {}).get("Races", [])
     except Exception as e:
         print(f"Jolpica schedule fetch failed ({e}), defaulting to run full pipeline.", file=sys.stderr)
-        return True, ["calendar_unavailable"]
+        return True, ["calendar_unavailable"], {}
 
     if not races:
         print("Jolpica returned an empty calendar, defaulting to run full pipeline.", file=sys.stderr)
-        return True, ["calendar_unavailable"]
+        return True, ["calendar_unavailable"], {}
 
     pending = pending_sessions(races, processed, year, now_utc)
-    return len(pending) > 0, pending
+    awaiting = sessions_missing_results(races, processed, year, now_utc)
+    return bool(pending or awaiting), pending, awaiting
 
 def main():
     year = int(sys.argv[1]) if len(sys.argv) > 1 else 2026
-    has_pending, missing = check_pending(year)
+    has_pending, missing, awaiting = check_pending(year)
 
     print(f"Pending sessions check for {year}: has_pending={has_pending}")
     if missing:
         print(f"Missing sessions ({len(missing)}): {', '.join(missing[:10])}")
+    if awaiting:
+        print(f"Missing official results ({len(awaiting)}): {', '.join(awaiting)}")
 
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output and os.path.exists(github_output):

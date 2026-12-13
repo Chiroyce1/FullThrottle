@@ -12,6 +12,7 @@ Usage:
 """
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -26,6 +27,22 @@ def run_step(label, cmd):
     if result.returncode != 0:
         print(f"Step failed ({label}), stopping.")
         sys.exit(result.returncode)
+
+
+def fetch_awaiting_results(year, data_dir):
+    """Saves recent sessions that are still missing official results into data_dir,
+    so backfill fills them and the upload publishes them again."""
+    from check_pending import check_pending
+
+    _, _, awaiting = check_pending(year)
+    for name, meta in awaiting.items():
+        path = os.path.join(data_dir, f"{name}.json")
+        if os.path.exists(path):
+            continue
+        os.makedirs(data_dir, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(meta, f, indent=4)
+        print(f"fetched {name} from Hugging Face: no official results yet")
 
 
 def main():
@@ -88,6 +105,8 @@ def main():
 
         repo_root = os.path.dirname(HERE)
         data_dir = os.path.join(repo_root, "static", "data", str(args.year))
+        if not args.dry_run:
+            fetch_awaiting_results(args.year, data_dir)
         if os.path.isdir(data_dir):
             backfill_all(
                 data_dir,
