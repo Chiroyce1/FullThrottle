@@ -10,6 +10,7 @@ Outputs identical schema and Parquet / JSON formats as FastF1 core.py.
 import argparse
 import json
 import os
+import sys
 import warnings
 from datetime import datetime, timezone
 import pandas as pd
@@ -92,6 +93,7 @@ def ingest_session(
 
     # 4. Fetch telemetry and location for each driver
     all_driver_dfs = []
+    failed_drivers = []
     metadata_drivers = {}
 
     total_drivers = len(unique_drivers)
@@ -118,6 +120,7 @@ def ingest_session(
                 print(" No telemetry data.")
         except Exception as err:
             print(f" Error: {err}")
+            failed_drivers.append(f"#{dnum} ({err})")
 
         # Build Driver Metadata
         metadata_drivers[str(dnum)] = build_driver_metadata(
@@ -130,6 +133,9 @@ def ingest_session(
             session_start=session_start
         )
 
+    # Saving without a driver would hide them for good: the session counts as done.
+    if failed_drivers:
+        raise RuntimeError(f"Telemetry failed for {', '.join(failed_drivers)}; not saving session {session_key}")
     if not all_driver_dfs:
         raise RuntimeError(f"No telemetry collected for session {session_key}")
 
@@ -233,6 +239,7 @@ def main():
         return
 
     target_session_code = args.session.lower()
+    failed = False
     for round_id in rounds_to_check:
         try:
             sessions, race_name, circuit_name, country_name = fetch_meeting_and_sessions(client, args.year, round_id)
@@ -271,6 +278,10 @@ def main():
                 )
         except Exception as e:
             print(f"Error checking/ingesting Round {round_id}: {e}")
+            failed = True
+
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -20,13 +20,15 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def run_step(label, cmd):
+def run_step(label, cmd, stop=True):
+    """Runs a step; a failure stops the sync unless `stop` is False. True if it succeeded."""
     print(f"\n===== {label} =====")
     print(f"$ {' '.join(cmd)}")
     result = subprocess.run(cmd, cwd=HERE)
-    if result.returncode != 0:
+    if result.returncode != 0 and stop:
         print(f"Step failed ({label}), stopping.")
         sys.exit(result.returncode)
+    return result.returncode == 0
 
 
 def fetch_awaiting_results(year, data_dir):
@@ -64,6 +66,8 @@ def main():
     args = parser.parse_args()
 
     py = sys.executable
+    # A failed ingest still lets the sessions that worked through; the sync fails at the end.
+    ingest_ok = True
 
     # 1. New sessions.
     if not args.skip_ingest and not args.dry_run:
@@ -85,7 +89,7 @@ def main():
                     cmd_openf1 += ["--session", s]
                 if args.force:
                     cmd_openf1 += ["--force"]
-                run_step("ingest new sessions (OpenF1 fallback)", cmd_openf1)
+                ingest_ok = run_step("ingest new sessions (OpenF1 fallback)", cmd_openf1, stop=False)
         else:
             cmd = [py, "ingest_openf1.py", str(args.year)]
             for r in args.rounds or []:
@@ -94,7 +98,7 @@ def main():
                 cmd += ["--session", s]
             if args.force:
                 cmd += ["--force"]
-            run_step("ingest new sessions (OpenF1)", cmd)
+            ingest_ok = run_step("ingest new sessions (OpenF1)", cmd, stop=False)
     else:
         print("\n===== ingest new sessions (skipped) =====")
 
@@ -132,6 +136,9 @@ def main():
     else:
         print("\n===== upload to Hugging Face (skipped, pass --upload) =====")
 
+    if not ingest_ok:
+        print("\nSync finished, but some sessions failed to ingest (see above).")
+        sys.exit(1)
     print("\nSync complete.")
 
 

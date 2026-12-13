@@ -65,7 +65,8 @@ jobs:
           $CMD
 
       - name: Commit updated metadata.json
-        if: github.event_name == 'workflow_dispatch' || steps.precheck.outputs.has_pending == 'true'
+        # Also after a failed ingest: the sessions that worked are already uploaded.
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || steps.precheck.outputs.has_pending == 'true') }}
         uses: stefanzweifel/git-auto-commit-action@v6
         with:
           commit_message: "chore: auto-update telemetry metadata.json"
