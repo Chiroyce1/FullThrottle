@@ -34,6 +34,13 @@ export const GET: RequestHandler = async ({ fetch }) => {
 	}
 
 	for (const yearEntry of allYears) {
+		if (yearEntry.rounds.some((r) => r.sessions.some((s) => s.code === "r" || s.code === "s"))) {
+			urls.push(`  <url>
+    <loc>${SITE_URL}/season/${yearEntry.year}</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>`);
+		}
 		for (const round of yearEntry.rounds) {
 			for (const session of round.sessions) {
 				const path = `/replay/${yearEntry.year}/${round.round}/${session.code}`;

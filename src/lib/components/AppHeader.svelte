@@ -22,6 +22,7 @@
 		{ href: "/telemetry", label: "Telemetry" },
 		{ href: "/#replay", label: "Replay" },
 		{ href: "/race", label: "Race analysis" },
+		{ href: "/season", label: "Season" },
 		{ href: "/faq", label: "FAQ" },
 	];
 
@@ -33,7 +34,7 @@
 	});
 
 	const isActive = (href: string) =>
-		href === "/telemetry" || href === "/race"
+		href === "/telemetry" || href === "/race" || href === "/season"
 			? page.url.pathname.startsWith(href)
 			: href === "/#replay"
 				? page.url.pathname.startsWith("/replay")

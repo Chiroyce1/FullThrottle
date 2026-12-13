@@ -50,6 +50,14 @@
 			image: "/race_preview",
 			alt: "FullThrottle race analysis: lap times with the safety car shaded, tyre stints and the classification",
 		},
+		{
+			title: "Season",
+			pitch: "The drivers' and constructors' championships, round by round.",
+			href: "/season",
+			cta: "Open season",
+			image: "/season_preview",
+			alt: "FullThrottle season standings: the top three, points after every round and the championship table",
+		},
 	]);
 
 	const features = [
@@ -81,6 +89,11 @@
 		{
 			title: "Race analysis",
 			desc: "Lap times, gaps and positions for the whole field on one lap axis, with every tyre stint.",
+			live: true,
+		},
+		{
+			title: "Season standings",
+			desc: "Drivers' and constructors' championships, with the points after every round and each round's haul.",
 			live: true,
 		},
 	] as const;
@@ -127,8 +140,9 @@
 
 			<div class="flex flex-col gap-4 lg:pb-1.5">
 				<p class="max-w-md text-lg text-muted-foreground">
-					F1 telemetry, session replays and race analysis in your browser.
-					Compare any two laps, rewatch a race, or see how it was won.
+					F1 telemetry, session replays, race analysis and season standings in
+					your browser. Compare any two laps, rewatch a race, or follow the title
+					fight round by round.
 				</p>
 				<div class="flex flex-wrap items-center gap-2">
 					<Button href="/telemetry" size="lg">
@@ -152,10 +166,6 @@
 	<section id="replay" class="scroll-mt-16 border-t border-border py-12 sm:py-14">
 		<div class="mx-auto max-w-6xl px-4 sm:px-6" use:reveal>
 			<div class="mb-6 flex flex-col gap-2">
-				<p class="flex items-center gap-3">
-					<span class="section-index">01</span>
-					<span class="eyebrow">Session replay</span>
-				</p>
 				<h2 class="display text-display-sm text-foreground sm:text-display-md">
 					Replay any session
 				</h2>
@@ -173,10 +183,6 @@
 	<section class="border-t border-border py-12 sm:py-14">
 		<div class="mx-auto max-w-6xl px-4 sm:px-6">
 			<div class="mb-6 flex flex-col gap-2" use:reveal>
-				<p class="flex items-center gap-3">
-					<span class="section-index">02</span>
-					<span class="eyebrow">Features</span>
-				</p>
 				<h2 class="display text-display-sm text-foreground sm:text-display-md">
 					In-depth analysis
 				</h2>

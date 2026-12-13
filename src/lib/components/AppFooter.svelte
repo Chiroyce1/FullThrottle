@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { SITE_CONFIG } from "$lib/metadata/seo";
 	import { Wordmark } from "$lib/components/app";
-	import { GithubLogo, XLogo, YoutubeLogo } from "phosphor-svelte";
+	import { XLogo, YoutubeLogo } from "phosphor-svelte";
 
 	const author = SITE_CONFIG.author;
 	const socials = [
-		{ href: author.sameAs[0], label: "GitHub", icon: GithubLogo },
 		{ href: author.sameAs[1], label: "X", icon: XLogo },
 		{ href: author.sameAs[2], label: "YouTube", icon: YoutubeLogo },
 	];
@@ -82,8 +81,8 @@
 						href={social.href}
 						target="_blank"
 						rel="noreferrer me"
-						class="flex items-center gap-1.5 hover:text-foreground"
-						><Icon size={16} />{social.label}</a
+						aria-label={social.label}
+						class="hover:text-foreground"><Icon size={16} /></a
 					>
 				{/each}
 			</div>

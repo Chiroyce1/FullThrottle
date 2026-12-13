@@ -15,8 +15,7 @@
 {/snippet}
 
 <main class="mx-auto w-full max-w-4xl flex-1 px-4 py-12 sm:px-6 sm:py-16">
-	<p class="eyebrow">Help</p>
-	<h1 class="display mt-2 mb-10 text-display-sm text-foreground sm:text-display-md">FAQ</h1>
+	<h1 class="display mb-10 text-display-sm text-foreground sm:text-display-md">FAQ</h1>
 
 	{#snippet data()}
 		Recent sessions come from <a href="https://openf1.org" class={link}>OpenF1</a>, a free,

@@ -61,6 +61,21 @@ test("race analysis preview (static/race_preview.png)", async ({ browser }) => {
 	await page.screenshot({ path: "static/race_preview.png" });
 });
 
+// 2025: a full season with a three-way title fight.
+test("season preview (static/season_preview.png)", async ({ browser }) => {
+	test.setTimeout(120_000);
+	const page = await darkPage(browser);
+	await page.goto("/season/2025");
+	const chart = page.getByRole("group", { name: "Season chart" }).locator("svg").first();
+	await chart.locator("path[stroke]").first().waitFor({ timeout: 60_000 });
+	await page.waitForLoadState("networkidle");
+	await page.evaluate(() => document.fonts.ready);
+	const box = (await chart.boundingBox())!;
+	await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.5);
+	await page.waitForTimeout(600);
+	await page.screenshot({ path: "static/season_preview.png" });
+});
+
 // Link previews (og:image): the landing hero's wordmark and pitch over the
 // product shot above, in the app's own fonts and colours. Run after the
 // landing preview so it shows the fresh shot.
