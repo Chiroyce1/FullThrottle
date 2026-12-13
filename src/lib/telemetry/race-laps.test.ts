@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { TelemetryMeta, TelemetryRow, ValidLap } from "$lib/types";
-import { BEFORE_START_LAP, classifiedLaps, raceLaps, relabelLaps } from "./race-laps";
+import { BEFORE_START_LAP, classifiedLaps, lapAtTime, leaderLapStarts, raceLaps, relabelLaps } from "./race-laps";
 
 interface FixtureDriver {
 	driver: string;
@@ -74,5 +74,38 @@ describe("relabelLaps on real races", () => {
 
 	it("counts Brazil as 71 laps, from the classification", () => {
 		expect(raceLaps(meta(brazil))).toBe(71);
+	});
+});
+
+describe("leaderLapStarts on real races", () => {
+	// Earliest relabelled sample of each lap across the fixture's drivers, from numpy.
+	const reference: Record<string, Record<number, number>> = {
+		f1_2026_rd20_r: { 1: 202.043, 2: 295.598, 35: 3015.094, 71: 5838.423 },
+		f1_2026_rd18_r: { 1: 229.747, 2: 332.468, 28: 2978.037, 56: 5864.415 },
+		f1_2026_rd1_r: { 1: 3739.743, 2: 3837.596, 29: 6246.857, 58: 8698.218 },
+	};
+
+	for (const s of fixture.sessions) {
+		const laps = raceLaps(meta(s))!;
+		const starts = leaderLapStarts(Object.fromEntries(s.drivers.map((d) => [d.driver, relabelled(s, d)])), laps);
+
+		it(`${s.session}: every lap 1 to ${laps}, none before the start or after the flag`, () => {
+			expect([...starts.keys()]).toEqual(Array.from({ length: laps }, (_, i) => i + 1));
+		});
+
+		it(`${s.session}: lap starts match numpy`, () => {
+			for (const [lap, t] of Object.entries(reference[s.session])) {
+				expect(starts.get(Number(lap))).toBeCloseTo(t, 3);
+			}
+		});
+	}
+
+	it("finds the lap at a time", () => {
+		const brazil = fixture.sessions.find((s) => s.session === "f1_2026_rd20_r")!;
+		const starts = leaderLapStarts(Object.fromEntries(brazil.drivers.map((d) => [d.driver, relabelled(brazil, d)])), 71);
+		expect(lapAtTime(starts, 100)).toBeNull();
+		expect(lapAtTime(starts, 202.043)).toBe(1);
+		expect(lapAtTime(starts, 3015)).toBe(34);
+		expect(lapAtTime(starts, 99999)).toBe(71);
 	});
 });

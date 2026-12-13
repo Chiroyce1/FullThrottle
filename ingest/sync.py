@@ -4,6 +4,7 @@ Runs the steps in order:
   1. ingest_openf1.py    - fetch and convert new sessions (defaults to OpenF1, zero credentials)
   2. backfill.py         - enrich saved sessions (quali phases, weather, classification)
   3. build_metadata.py   - compile static/metadata.json
+     build_season.py     - the season page's one-file summary
   4. upload.py           - (optional) commit to Hugging Face CDN
 
 Usage:
@@ -127,6 +128,7 @@ def main():
     # 3. Rebuild the session index.
     if not args.skip_metadata and not args.dry_run:
         run_step("rebuild metadata", [py, "build_metadata.py"])
+        run_step("rebuild season summary", [py, "build_season.py", str(args.year)])
     else:
         print("\n===== rebuild metadata (skipped) =====")
 

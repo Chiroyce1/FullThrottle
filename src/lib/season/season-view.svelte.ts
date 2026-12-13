@@ -8,7 +8,6 @@
 import { generateJsonUrl } from "$lib";
 import type { ChartSeries } from "$lib/components/SyncedTelemetryChart.svelte";
 import type { YearEntry } from "$lib/metadata/types";
-import { getReplayFilename } from "$lib/replay/replay-utils";
 import { buildSeason, type Season, type SeasonSession, type Standing } from "./season";
 
 export type SeasonKind = "drivers" | "teams";
@@ -27,9 +26,10 @@ export interface SeasonPoint {
 
 const MUTED = "var(--border-strong)";
 
-interface SessionJson {
-	drivers?: SeasonSession["drivers"];
-	session_results?: SeasonSession["results"];
+/** static/data/<year>/f1_<year>_season.json, written by ingest/build_season.py. */
+interface SeasonFile {
+	year: number;
+	sessions: { round: number; code: "r" | "s"; drivers: SeasonSession["drivers"]; results: SeasonSession["results"] }[];
 }
 
 export class SeasonView {
@@ -80,20 +80,32 @@ export class SeasonView {
 				.filter((s) => s.code === "r" || s.code === "s")
 				.map((s) => ({ round: r.round, name: r.name, code: s.code as "r" | "s", label: `${r.name} ${s.label.toLowerCase()}` })),
 		);
-		const loaded = await Promise.allSettled(
-			jobs.map(async (j): Promise<SeasonSession | null> => {
-				const res = await fetch(generateJsonUrl(year, getReplayFilename(year, String(j.round), j.code)), { signal });
-				if (!res.ok) throw new Error(`${res.status}`);
-				const d = (await res.json()) as SessionJson;
-				// Uploaded before the classification is published: not a failure, just no points yet.
-				if (!d.session_results?.length) return null;
-				return { round: j.round, name: j.name, code: j.code, drivers: d.drivers ?? {}, results: d.session_results };
-			}),
-		);
+		// One summary file per season (ingest/build_season.py), not every race JSON.
+		let summary: SeasonFile;
+		try {
+			const res = await fetch(generateJsonUrl(year, `f1_${year}_season`), { signal });
+			if (!res.ok) throw new Error(`${res.status}`);
+			summary = (await res.json()) as SeasonFile;
+		} catch {
+			if (signal.aborted) return;
+			this.error = "Couldn't load this season's results.";
+			this.isLoading = false;
+			return;
+		}
 		if (signal.aborted) return;
-		const sessions = loaded.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : []));
-		this.missing = jobs.filter((_, i) => loaded[i].status === "rejected").map((j) => j.label);
-		this.pending = jobs.filter((_, i) => loaded[i].status === "fulfilled" && !loaded[i].value).map((j) => j.label);
+		const byKey = new Map(summary.sessions.map((s) => [`${s.round}_${s.code}`, s]));
+		const sessions: SeasonSession[] = [];
+		const missing: string[] = [];
+		const pending: string[] = [];
+		for (const j of jobs) {
+			const s = byKey.get(`${j.round}_${j.code}`);
+			if (!s) missing.push(j.label);
+			// Saved before the classification is published: not a failure, just no points yet.
+			else if (!s.results.length) pending.push(j.label);
+			else sessions.push({ round: j.round, name: j.name, code: j.code, drivers: s.drivers, results: s.results });
+		}
+		this.missing = missing;
+		this.pending = pending;
 		if (!sessions.length) {
 			this.error =
 				this.pending.length && !this.missing.length

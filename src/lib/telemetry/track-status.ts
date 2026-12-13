@@ -46,3 +46,18 @@ export function windowFlag(timeline: TrackStatusSegment[], start: number, end: n
 export function hasTrackStatus(timeline: TrackStatusSegment[]): boolean {
 	return timeline.some((seg) => seg.status !== 1);
 }
+
+export type Interruption = { flag: "sc" | "vsc" | "red"; start: number; end: number };
+
+/** Safety cars, virtual safety cars and red flags, in order. A VSC's "ending" phase is part of it. */
+export function interruptions(timeline: TrackStatusSegment[]): Interruption[] {
+	const found: Interruption[] = [];
+	for (const seg of timeline) {
+		const flag = flagOf(seg.status);
+		if (flag !== "sc" && flag !== "vsc" && flag !== "red") continue;
+		const last = found.at(-1);
+		if (last && last.flag === flag && last.end === seg.start) last.end = seg.end;
+		else found.push({ flag, start: seg.start, end: seg.end });
+	}
+	return found;
+}

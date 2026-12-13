@@ -12,11 +12,15 @@ import { loadTrackCorners, type TrackCorner } from "$lib/track-corners";
 import { getTelemetryIssue } from "$lib/telemetry-issues";
 import type { DriverMeta, LeaderboardEntry, TelemetryFrameRow } from "$lib/types";
 import { deriveSessionMode } from "$lib/utils";
+import { lapAtTime, leaderLapStarts, raceLaps } from "$lib/telemetry/race-laps";
+import { interruptions } from "$lib/telemetry/track-status";
+import { fastestLap, qualifyingTimes } from "./qualifying";
 import {
 	buildActiveDots,
 	buildTrackStatusGradient,
 	getFocusedNearbyDrivers,
 	getReplayFilename,
+	normalizeReplaySessionCode,
 	sampleWeatherAtTime,
 	sortLiveLeaderboard,
 	TRACK_STATUS_SAFE,
@@ -193,6 +197,47 @@ export class ReplayView {
 			this.engine.maxSessionTime,
 		),
 	);
+
+	/** When the leader started each lap, in races and sprints; empty otherwise. */
+	readonly lapStarts = $derived.by(() => {
+		const laps = raceLaps(this.engine.metadata);
+		return laps ? leaderLapStarts(this.engine.driverData, laps) : new Map<number, number>();
+	});
+
+	/** Safety cars, VSCs and red flags, with the lap each started on (races and sprints). */
+	readonly interruptions = $derived.by(() =>
+		interruptions(this.engine.trackStatusTimeline).map((i) => ({ ...i, lap: lapAtTime(this.lapStarts, i.start) })),
+	);
+
+	/** Qualifying time and gap per driver (see qualifying.ts). */
+	readonly qualiTimes = $derived.by(() =>
+		qualifyingTimes(Object.keys(this.engine.metadata?.drivers ?? {}), this.engine.metadata?.qualifying),
+	);
+
+	/** The focused driver's fastest lap: its number and when it starts, or null. */
+	readonly focusedFastestLap = $derived.by(() => {
+		const lap = fastestLap(this.focusedMeta?.valid_laps);
+		if (!lap) return null;
+		const start =
+			lap.lap_start_time ??
+			this.engine.driverData[this.focusedDriver]?.find((r) => r.lap_number === lap.lap_number)?.session_time;
+		return start === undefined ? null : { lap: lap.lap_number, start };
+	});
+
+	/** The focused driver's current lap in the telemetry comparison (lap 1 before the start, their last lap after the flag). */
+	readonly telemetryLink = $derived.by(() => {
+		const id = this.focusedDriver;
+		const laps = (this.focusedMeta?.valid_laps ?? []).map((l) => l.lap_number);
+		if (!id || laps.length === 0) return null;
+		const lap = Math.min(Math.max(this.focusedTelemetry?.lap_number || 1, 1), Math.max(...laps));
+		const { year, round, session } = this.#params();
+		return { lap, href: `/telemetry?s=${year}~${round}~${normalizeReplaySessionCode(session ?? "")}~${id}~${lap}` };
+	});
+
+	jumpToLap = (lap: number) => {
+		const start = this.lapStarts.get(lap);
+		if (start !== undefined) this.seek(start);
+	};
 
 	// ── Focused driver ──────────────────────────────────────────────────
 	readonly nearby = $derived.by(() =>

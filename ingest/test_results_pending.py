@@ -21,7 +21,11 @@ PROCESSED = {"f1_2026_rd23_fp1", "f1_2026_rd23_q", "f1_2026_rd23_r"}
 # classification and no grid. Qualifying already had its results.
 SAVED = {
     "f1_2026_rd23_r": {"session_results": [], "drivers": {"3": {"grid": 0}, "81": {"grid": 0}}},
-    "f1_2026_rd23_q": {"session_results": [{"driver": "63", "position": "1"}], "drivers": {"63": {}}},
+    "f1_2026_rd23_q": {
+        "session_results": [{"driver": "6", "position": "1"}],
+        "qualifying": {"6": {"q1": 84.544, "q2": 84.11, "q3": 83.956}},
+        "drivers": {"6": {}},
+    },
 }
 
 
@@ -33,6 +37,8 @@ class TestResultsPending(unittest.TestCase):
         self.assertTrue(needs_official({"session_results": [{"driver": "3"}], "drivers": {"3": {"grid": 0}}}, "r"))
         self.assertFalse(needs_official({"session_results": [{"driver": "3"}], "drivers": {"3": {"grid": 4}}}, "r"))
         self.assertFalse(needs_official({}, "fp1"))
+        # Qualifying saved without its Q1/Q2/Q3 times still needs them.
+        self.assertTrue(needs_official({"session_results": [{"driver": "6"}], "drivers": {"6": {}}}, "q"))
 
     def test_finds_the_race_a_week_later(self):
         fetched = []

@@ -23,7 +23,7 @@
 
 {#if info}
 	<span
-		class="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold {info.tone}"
+		class="inline-flex h-7 items-center gap-1.5 rounded-md whitespace-nowrap px-2.5 text-xs font-semibold {info.tone}"
 		role="status"
 	>
 		<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-current"></span>
@@ -31,7 +31,7 @@
 	</span>
 {:else}
 	<span
-		class="inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground"
+		class="inline-flex h-7 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
 		role="status"
 	>
 		<span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>

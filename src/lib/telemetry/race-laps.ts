@@ -60,3 +60,36 @@ export function relabelLaps(
 		}
 	}
 }
+
+/**
+ * When the leader started each lap, 1 to `laps`: the first sample of that
+ * lap across the field. Laps nobody's samples reach are left out.
+ */
+export function leaderLapStarts(
+	traces: Record<string, Pick<TelemetryRow, "session_time" | "lap_number">[]>,
+	laps: number,
+): Map<number, number> {
+	const starts = new Map<number, number>();
+	for (const trace of Object.values(traces)) {
+		let prev = -1;
+		for (const row of trace) {
+			const lap = row.lap_number;
+			if (lap === prev) continue;
+			prev = lap;
+			if (lap < 1 || lap > laps) continue;
+			const known = starts.get(lap);
+			if (known === undefined || row.session_time < known) starts.set(lap, row.session_time);
+		}
+	}
+	return new Map([...starts].sort((a, b) => a[0] - b[0]));
+}
+
+/** The lap the leader was on at `time`, or null before lap 1. */
+export function lapAtTime(starts: Map<number, number>, time: number): number | null {
+	let lap: number | null = null;
+	for (const [n, start] of starts) {
+		if (start > time) break;
+		lap = n;
+	}
+	return lap;
+}

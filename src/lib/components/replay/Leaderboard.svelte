@@ -1,5 +1,6 @@
 <script lang="ts">
-	import type { LeaderboardEntry, QualiPhaseEntry, SectorStatus } from "$lib/types";
+	import type { LeaderboardEntry, SectorStatus } from "$lib/types";
+	import type { QualiTime } from "$lib/replay/qualifying";
 	import {
 		type SessionMode,
 		formatLapTime,
@@ -12,13 +13,13 @@
 		drivers = [],
 		focusedDriver = "",
 		sessionMode = "race",
-		qualifyingData = {},
+		qualiTimes = {},
 		onSelect,
 	}: {
 		drivers: LeaderboardEntry[];
 		focusedDriver: string;
 		sessionMode?: SessionMode;
-		qualifyingData?: Record<string, QualiPhaseEntry>;
+		qualiTimes?: Record<string, QualiTime>;
 		onSelect: (id: string) => void;
 	} = $props();
 
@@ -32,7 +33,7 @@
 	// Column templates: mobile drops lap times and sectors.
 	const cols = $derived(
 		isQualifying
-			? "grid-cols-[1.5rem_minmax(0,1fr)_2.5rem_4.5rem]"
+			? "grid-cols-[1.5rem_minmax(0,1fr)_2rem_4.5rem_4.5rem]"
 			: isRace
 				? "grid-cols-[1.5rem_minmax(0,1fr)_4rem_4rem_3.25rem] sm:grid-cols-[1.5rem_minmax(0,1fr)_3.75rem_3.75rem_4.5rem_9rem_3.25rem]"
 				: "grid-cols-[1.5rem_minmax(0,1fr)_4.5rem_3.25rem] sm:grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_9rem_3.5rem]",
@@ -48,13 +49,6 @@
 	function name(entry: LeaderboardEntry) {
 		const { meta, id } = entry;
 		return meta?.last_name || meta?.name?.split(" ").pop() || meta?.abbreviation || id;
-	}
-
-	function highestPhase(q: QualiPhaseEntry | undefined) {
-		if (!q) return null;
-		if (q.q3 !== null) return { phase: "Q3", time: q.q3 };
-		if (q.q2 !== null) return { phase: "Q2", time: q.q2 };
-		return { phase: "Q1", time: q.q1 };
 	}
 
 	const sectorBar: Record<SectorStatus, string> = {
@@ -84,6 +78,7 @@
 		{#if isQualifying}
 			<span>Q</span>
 			<span class="text-right">Time</span>
+			<span class="text-right">Gap</span>
 		{:else}
 			{#if isRace}
 				<span class="text-right">Gap</span>
@@ -121,9 +116,12 @@
 				</span>
 
 				{#if isQualifying}
-					{@const q = highestPhase(qualifyingData?.[id])}
-					<span class="font-mono text-xs text-muted-foreground">{q?.phase ?? "–"}</span>
+					{@const q = qualiTimes[id]}
+					<span class="font-mono text-xs text-muted-foreground">{q?.phase ?? ""}</span>
 					<span class="text-right font-mono text-xs text-foreground tabular-nums">{formatLapTime(q?.time)}</span>
+					<span class="text-right font-mono text-xs tabular-nums {q?.gap ? 'text-foreground' : 'text-muted-foreground'}">
+						{q?.gap == null ? "–" : q.gap === 0 ? (q.phase === "Q2" || q.phase === "Q1" ? "Fastest" : "Pole") : `+${q.gap.toFixed(3)}`}
+					</span>
 				{:else if isRace && row.position === 0 && row.distance > 0}
 					<span class="text-right text-xs text-muted-foreground" style="grid-column: 3 / -1">Retired</span>
 				{:else}

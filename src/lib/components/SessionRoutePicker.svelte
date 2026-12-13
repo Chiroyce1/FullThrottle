@@ -3,17 +3,27 @@
 	import SessionSelects from "$lib/components/SessionSelects.svelte";
 	import type { YearEntry } from "$lib/metadata/types";
 
-	/** Season, Grand Prix and race/sprint; a change opens that race. `years` holds only races and sprints. */
-	let { years, year, round, session }: { years: YearEntry[]; year: string; round: string; session: string } =
-		$props();
+	/**
+	 * Season, Grand Prix and session selects that open `${base}/year/round/session`.
+	 * On a new season or Grand Prix it keeps the current session type when that
+	 * round has it, else the race, else the first session.
+	 */
+	let {
+		years,
+		year,
+		round,
+		session,
+		base,
+	}: { years: YearEntry[]; year: string; round: string; session: string; base: "/race" | "/replay" } = $props();
 
 	function open(y: string, r?: string, s?: string) {
 		const yearData = years.find((x) => String(x.year) === y);
 		const roundData = r
 			? yearData?.rounds.find((x) => String(x.round) === r)
 			: [...(yearData?.rounds ?? [])].sort((a, b) => b.round - a.round)[0];
-		const code = s ?? roundData?.sessions.find((x) => x.code === "r")?.code ?? roundData?.sessions[0]?.code;
-		if (yearData && roundData && code) goto(`/race/${y}/${roundData.round}/${code}`);
+		const codes = roundData?.sessions.map((x) => x.code) ?? [];
+		const code = s ?? [session, "r"].find((c) => codes.includes(c)) ?? codes[0];
+		if (yearData && roundData && code) goto(`${base}/${y}/${roundData.round}/${code}`);
 	}
 </script>
 

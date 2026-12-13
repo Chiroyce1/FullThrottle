@@ -3,7 +3,7 @@
 	import SearchableSelect from "$lib/components/SearchableSelect.svelte";
 	import SessionSelects from "$lib/components/SessionSelects.svelte";
 	import { Button } from "$lib/components/ui/button";
-	import { ArrowCounterClockwise, CaretDown, Trash } from "phosphor-svelte";
+	import { ArrowCounterClockwise, CaretDown, Play, Trash } from "phosphor-svelte";
 	import { MAX_LAP_TIME_SECONDS } from "$lib/constants";
 	import type { DriverMeta } from "$lib/types";
 	import { formatDriverNameWithAbbr, formatLapTime, getDriverAbbreviation } from "$lib/utils";
@@ -132,6 +132,15 @@
 				listClass="max-h-72"
 			/>
 		</div>
+
+		{#if slot.driver && slot.lap}
+			<a
+				href="/replay/{slot.year}/{slot.round}/{slot.session}?lap={slot.lap}&driver={slot.driver}"
+				class="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-accent/50 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+			>
+				<Play size={12} weight="fill" /> Watch lap {slot.lap} in replay
+			</a>
+		{/if}
 
 		{#if sid > 0}
 			{#if otherSession}

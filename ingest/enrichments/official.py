@@ -24,13 +24,30 @@ def fetch_official_results(client, year, round_id, session_code) -> list:
         return []
 
 
+def lap_seconds(text) -> float | None:
+    """Jolpica's "1:26.745" as 86.745; None when blank."""
+    if not text:
+        return None
+    try:
+        minutes, seconds = text.split(":") if ":" in text else ("0", text)
+        return round(int(minutes) * 60 + float(seconds), 3)
+    except ValueError:
+        return None
+
+
 def add_official_results(meta: dict, results: list) -> bool:
-    """Fills a missing classification, and each driver's grid and finishing position. False if no results."""
+    """Fills a missing classification, each driver's grid and finishing position,
+    and qualifying's Q1/Q2/Q3 times. False if no results."""
     if not results:
         return False
     # An existing classification (FastF1's format) is kept as it is.
     if not meta.get("session_results"):
         meta["session_results"] = build_classification(results)
+    if "Q1" in results[0] and not meta.get("qualifying"):
+        meta["qualifying"] = {
+            str(res.get("number")): {k.lower(): lap_seconds(res.get(k)) for k in ("Q1", "Q2", "Q3")}
+            for res in results
+        }
     drivers = meta.get("drivers", {})
     for res in results:
         d = drivers.get(str(res.get("number")))

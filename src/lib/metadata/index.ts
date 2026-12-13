@@ -54,14 +54,6 @@ export async function loadYears(fetch: typeof globalThis.fetch): Promise<YearEnt
 	}
 }
 
-/** A session's metadata.json entry, for page titles. Null if it can't be found. */
-export async function loadSessionMeta(
-	fetch: typeof globalThis.fetch,
-	{ year, round, session }: { year: string; round: string; session: string },
-): Promise<ReplaySessionMeta | null> {
-	return findSessionMeta(await loadYears(fetch), year, round, session);
-}
-
 /** Only rounds with a race or sprint, and only those sessions. */
 export function raceYears(years: YearEntry[]): YearEntry[] {
 	return years

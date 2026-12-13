@@ -1,7 +1,7 @@
 import { dev, building } from "$app/environment";
 
-// Load from local filesystem in development mode, HuggingFace in production
-const production = !dev;
+// Hugging Face in production; static/data in development, unless VITE_DATA=hf.
+const production = !dev || import.meta.env.VITE_DATA === "hf";
 
 export function generateParquetUrl(year: string, filename: string): string {
   if (production) {

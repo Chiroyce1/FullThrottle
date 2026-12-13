@@ -1,6 +1,7 @@
 import type { PageLoad } from "./$types";
-import { loadSessionMeta } from "$lib/metadata";
+import { findSessionMeta, loadYears } from "$lib/metadata";
 
-export const load: PageLoad = async ({ params, fetch }) => ({
-	sessionMeta: await loadSessionMeta(fetch, params),
-});
+export const load: PageLoad = async ({ params, fetch }) => {
+	const years = await loadYears(fetch);
+	return { years, sessionMeta: findSessionMeta(years, params.year, params.round, params.session) };
+};

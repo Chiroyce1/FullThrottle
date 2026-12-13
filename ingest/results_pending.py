@@ -30,6 +30,8 @@ def needs_official(meta: dict, session_code: str) -> bool:
         return False
     if not meta.get("session_results"):
         return True
+    if session_code == "q" and not meta.get("qualifying"):
+        return True
     drivers = meta.get("drivers", {}).values()
     return session_code in ("r", "s") and all(not d.get("grid") for d in drivers)
 

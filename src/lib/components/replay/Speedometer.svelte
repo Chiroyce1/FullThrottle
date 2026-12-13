@@ -80,7 +80,7 @@
 		<path
 			d={speedPath}
 			fill="none"
-			stroke="#3b82f6"
+			stroke="#2563eb"
 			stroke-width="10"
 			stroke-dasharray={speedArcLen}
 			stroke-dashoffset={offset(speedArcLen, smoothSpeed.current, MAX_SPEED)}
@@ -93,7 +93,7 @@
 				font-weight="600"
 				text-anchor="middle"
 				alignment-baseline="central"
-				fill="var(--muted-foreground)"
+				fill={smoothSpeed.current >= t.tick ? "#fff" : "var(--foreground)"}
 				class="font-mono">{t.tick}</text
 			>
 		{/each}

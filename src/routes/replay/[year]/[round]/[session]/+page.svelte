@@ -12,6 +12,7 @@
 	import Speedometer from "$lib/components/replay/Speedometer.svelte";
 	import Timeline from "$lib/components/replay/Timeline.svelte";
 	import Transport from "$lib/components/replay/Transport.svelte";
+	import SessionRoutePicker from "$lib/components/SessionRoutePicker.svelte";
 	import { ReplayView } from "$lib/replay/replay-view.svelte";
 	import { settings } from "$lib/settings";
 	import { cn } from "$lib/utils";
@@ -61,6 +62,13 @@
 	</AppHeader>
 
 	<main class="flex min-h-0 flex-1 flex-col gap-3 p-3">
+		<SessionRoutePicker
+			base="/replay"
+			years={data.years}
+			year={page.params.year ?? ""}
+			round={page.params.round ?? ""}
+			session={page.params.session?.toLowerCase() ?? ""}
+		/>
 		{#if view.telemetryIssue}
 			<Notice class="rounded-md border">
 				{view.telemetryIssue.message ||
@@ -117,7 +125,7 @@
 						drivers={view.leaderboard}
 						focusedDriver={view.focusedDriver}
 						sessionMode={view.sessionMode}
-						qualifyingData={engine.metadata?.qualifying}
+						qualiTimes={view.qualiTimes}
 						onSelect={view.focus}
 					/>
 				</div>

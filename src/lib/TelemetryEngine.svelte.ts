@@ -25,7 +25,8 @@ import { statusTimeline } from "$lib/telemetry/track-status";
 
 export interface LoadBenchmark {
 	fetchMs: number;
-	cache: CacheStatus;
+	/** "memory": reused from the last session another page loaded. */
+	cache: CacheStatus | "memory";
 	parseMs: number;
 	analysisMs: number;
 	totalMs: number;
@@ -96,6 +97,35 @@ const FRAME_KEYS: (keyof TelemetryRow)[] = [
 // Max laps retained per lap cache (raw + normalized each hold full slices).
 // Clicking through a 60-lap race without a cap pins every visited lap.
 const MAX_CACHED_LAPS = 8;
+
+/**
+ * The last session loaded, kept in memory so the next page that wants the
+ * same file at the same sample rate (replay → telemetry and back) skips the
+ * download, parse and analysis. One session only: the same memory as
+ * keeping that page open. Loaded data is read-only after load (frames and
+ * lap slices are copies), so engines can share it.
+ */
+interface LoadedSession {
+	key: string;
+	metadata: TelemetryMeta | null;
+	maxSpeed: number;
+	uniqueDrivers: string[];
+	totalRows: number;
+	originalRows: number;
+	minSessionTime: number;
+	maxSessionTime: number;
+	sessionBestLapTime: number;
+	driverData: Record<string, TelemetryRow[]>;
+	trackPath: TrackPoint[];
+	trackStatusTimeline: TrackStatusSegment[];
+	firstValidCoordinateIndex: Record<string, number>;
+	driverLapStats: Record<string, DriverLapStats>;
+	sessionBestTimeline: LapCompletionEvent[];
+	lapIndex: Record<string, Record<number, [number, number]>>;
+	estimatedLapLengthMeters: number;
+	sectorCrossings: Record<string, Float32Array>;
+}
+let lastSession: LoadedSession | null = null;
 
 export class TelemetryEngine {
 	isLoading = $state(false);
@@ -209,6 +239,21 @@ export class TelemetryEngine {
 		}
 
 		try {
+			const sessionKey = `${parquetUrl}@${hz}`;
+			if (lastSession?.key === sessionKey) {
+				this.#restore(lastSession);
+				this.benchmark = {
+					fetchMs: 0,
+					cache: "memory",
+					parseMs: 0,
+					analysisMs: 0,
+					totalMs: Math.round((now() - t0) * 100) / 100,
+					rowCount: this.totalRows,
+					driverCount: this.uniqueDrivers.length,
+				};
+				return;
+			}
+
 			if (!this.metadata) {
 				try {
 					const res = await fetch(metaUrl, { signal: controller.signal });
@@ -354,6 +399,7 @@ export class TelemetryEngine {
 				);
 			}
 
+			lastSession = this.#snapshot(sessionKey);
 			const analysisMs = now() - tAnalysis;
 
 			this.benchmark = {
@@ -496,6 +542,49 @@ export class TelemetryEngine {
 		applyDynamicNeighborGaps(out, this.estimatedLapLengthMeters, this.sectorCrossings);
 
 		return out;
+	}
+
+	#snapshot(key: string): LoadedSession {
+		return {
+			key,
+			metadata: this.metadata,
+			maxSpeed: this.maxSpeed,
+			uniqueDrivers: this.uniqueDrivers,
+			totalRows: this.totalRows,
+			originalRows: this.originalRows,
+			minSessionTime: this.minSessionTime,
+			maxSessionTime: this.maxSessionTime,
+			sessionBestLapTime: this.sessionBestLapTime,
+			driverData: this.driverData,
+			trackPath: this.trackPath,
+			trackStatusTimeline: this.trackStatusTimeline,
+			firstValidCoordinateIndex: this.firstValidCoordinateIndex,
+			driverLapStats: this.driverLapStats,
+			sessionBestTimeline: this.sessionBestTimeline,
+			lapIndex: this.lapIndex,
+			estimatedLapLengthMeters: this.estimatedLapLengthMeters,
+			sectorCrossings: this.sectorCrossings,
+		};
+	}
+
+	#restore(session: LoadedSession) {
+		this.metadata = session.metadata;
+		this.maxSpeed = session.maxSpeed;
+		this.uniqueDrivers = session.uniqueDrivers;
+		this.totalRows = session.totalRows;
+		this.originalRows = session.originalRows;
+		this.minSessionTime = session.minSessionTime;
+		this.maxSessionTime = session.maxSessionTime;
+		this.sessionBestLapTime = session.sessionBestLapTime;
+		this.driverData = session.driverData;
+		this.trackPath = session.trackPath;
+		this.trackStatusTimeline = session.trackStatusTimeline;
+		this.firstValidCoordinateIndex = session.firstValidCoordinateIndex;
+		this.driverLapStats = session.driverLapStats;
+		this.sessionBestTimeline = session.sessionBestTimeline;
+		this.lapIndex = session.lapIndex;
+		this.estimatedLapLengthMeters = session.estimatedLapLengthMeters;
+		this.sectorCrossings = session.sectorCrossings;
 	}
 
 	clearSessionData() {
