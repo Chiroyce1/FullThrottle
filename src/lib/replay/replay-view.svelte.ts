@@ -14,7 +14,8 @@ import type { DriverMeta, LeaderboardEntry, TelemetryFrameRow } from "$lib/types
 import { deriveSessionMode } from "$lib/utils";
 import { lapAtTime, leaderLapStarts, raceLaps } from "$lib/telemetry/race-laps";
 import { interruptions } from "$lib/telemetry/track-status";
-import { fastestLap, qualifyingTimes } from "./qualifying";
+import { fastestLap } from "./qualifying";
+import { inBoardOrder, qualifyingBoard, type QualiBoardRow } from "./qualifying-live";
 import {
 	buildActiveDots,
 	buildTrackStatusGradient,
@@ -175,6 +176,7 @@ export class ReplayView {
 				meta: this.engine.metadata?.drivers?.[id],
 			}),
 		);
+		if (this.isQualifying) return inBoardOrder(entries, this.qualiBoardRows);
 		return sortLiveLeaderboard(entries, this.sessionMode, this.isQualifying);
 	});
 
@@ -209,10 +211,20 @@ export class ReplayView {
 		interruptions(this.engine.trackStatusTimeline).map((i) => ({ ...i, lap: lapAtTime(this.lapStarts, i.start) })),
 	);
 
-	/** Qualifying time and gap per driver (see qualifying.ts). */
-	readonly qualiTimes = $derived.by(() =>
-		qualifyingTimes(Object.keys(this.engine.metadata?.drivers ?? {}), this.engine.metadata?.qualifying),
-	);
+	/** The qualifying timing board at the current time, in board order (see qualifying-live.ts). */
+	readonly qualiBoardRows = $derived.by((): QualiBoardRow[] => {
+		if (!this.isQualifying) return [];
+		const meta = this.engine.metadata;
+		const positions = Object.fromEntries(Object.entries(meta?.drivers ?? {}).map(([id, d]) => [id, d.pos]));
+		return qualifyingBoard(this.engine.timedLaps, this.globalTime, {
+			phases: meta?.session_info?.qualifying_phases,
+			official: meta?.qualifying,
+			positions,
+		});
+	});
+
+	/** The same rows by driver. */
+	readonly qualiBoard = $derived(Object.fromEntries(this.qualiBoardRows.map((row) => [row.id, row])));
 
 	/** The focused driver's fastest lap: its number and when it starts, or null. */
 	readonly focusedFastestLap = $derived.by(() => {

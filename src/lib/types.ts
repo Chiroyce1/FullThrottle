@@ -28,6 +28,9 @@ export type SectorStatus = "purple" | "green" | "yellow" | "none";
 
 export interface TelemetryFrameRow extends TelemetryRow {
   _cached_last_lap?: number | null;
+  _last_lap_deleted?: boolean;
+  /** The lap whose sectors are shown, for its mini-sectors (0 for none). */
+  _sector_lap?: number;
   _cached_best_lap?: number | null;
   _cached_current_lap?: number | null;
   _is_purple?: boolean;
@@ -63,6 +66,10 @@ export interface ValidLap {
   tyre_life: number;
   is_personal_best: boolean;
   lap_start_time?: number | null;
+  /** Race control deleted the time (track limits). */
+  deleted?: boolean;
+  /** Timing-screen colours per mini-sector, one string per sector: P, G, Y, L (pit lane), - (none). */
+  mini_sectors?: string[];
 }
 
 // ─── Driver Metadata (from JSON sidecar) ─────────────────────────────────
@@ -115,6 +122,14 @@ export interface SessionInfo {
   // Only present on sessions ingested with the updated pipeline
   weather?: WeatherSummary;
   weather_series?: WeatherSeries;
+  /** Qualifying only: when each phase (Q1-Q3) started and finished, in session seconds. */
+  qualifying_phases?: QualifyingPhase[];
+}
+
+export interface QualifyingPhase {
+  phase: number;
+  start: number;
+  end: number | null;
 }
 
 // ─── Qualifying Phase Entry ──────────────────────────────────────────────

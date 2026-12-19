@@ -15,7 +15,7 @@ import type {
 
 import { isValidCoord, extractTrackPath } from "$lib/telemetry/track";
 import { computeLapStats, buildLapIndex } from "$lib/telemetry/lap-stats";
-import type { DriverLapStats, LapCompletionEvent } from "$lib/telemetry/lap-stats";
+import type { DriverLapStats, LapCompletionEvent, TimedLap } from "$lib/telemetry/lap-stats";
 import { applyDynamicNeighborGaps, estimateLapLengthMeters } from "$lib/telemetry/gaps";
 import { downsampleTraces } from "$lib/telemetry/downsample";
 import { classifiedLaps, raceLaps, relabelLaps } from "$lib/telemetry/race-laps";
@@ -124,6 +124,7 @@ interface LoadedSession {
 	lapIndex: Record<string, Record<number, [number, number]>>;
 	estimatedLapLengthMeters: number;
 	sectorCrossings: Record<string, Float32Array>;
+	timedLaps: Record<string, TimedLap[]>;
 }
 let lastSession: LoadedSession | null = null;
 
@@ -172,6 +173,8 @@ export class TelemetryEngine {
 	private normalizedCacheOrder: string[] = [];
 	private estimatedLapLengthMeters = 5000;
 	private sectorCrossings: Record<string, Float32Array> = {};
+	/** Each driver's laps with a time, on the session clock, in order of finishing. */
+	timedLaps: Record<string, TimedLap[]> = $state.raw({});
 
 	private activePrepareController: AbortController | null = null;
 	private loadToken = 0;
@@ -364,7 +367,7 @@ export class TelemetryEngine {
 				downsampleTraces(grouped, hz);
 			this.totalRows = downsampledTotal;
 
-			const { lapStats, lapCompletionEvents, sessionBestLap, sectorCrossings } =
+			const { lapStats, lapCompletionEvents, sessionBestLap, sectorCrossings, timedLaps } =
 				computeLapStats(downsampledGrouped, this.metadata);
 
 			if (token !== this.loadToken) return;
@@ -381,6 +384,7 @@ export class TelemetryEngine {
 			this.lapCacheOrder = [];
 			this.normalizedCacheOrder = [];
 			this.driverLapStats = lapStats;
+			this.timedLaps = timedLaps;
 			this.sessionBestTimeline = lapCompletionEvents;
 			this.sessionBestCursor = 0;
 			this.driverData = downsampledGrouped;
@@ -521,6 +525,8 @@ export class TelemetryEngine {
 			frameRow.z = z;
 			frameRow.session_time = target;
 			frameRow._cached_last_lap = lastLap;
+			frameRow._last_lap_deleted = stats ? stats.lastLapDeleted[c] === 1 : false;
+			frameRow._sector_lap = stats ? stats.sectorLaps[c] : 0;
 			frameRow._cached_best_lap = bestLap;
 			frameRow._cached_current_lap =
 				lapStart !== null ? Math.max(0, target - lapStart) : null;
@@ -564,6 +570,7 @@ export class TelemetryEngine {
 			lapIndex: this.lapIndex,
 			estimatedLapLengthMeters: this.estimatedLapLengthMeters,
 			sectorCrossings: this.sectorCrossings,
+			timedLaps: this.timedLaps,
 		};
 	}
 
@@ -585,6 +592,7 @@ export class TelemetryEngine {
 		this.lapIndex = session.lapIndex;
 		this.estimatedLapLengthMeters = session.estimatedLapLengthMeters;
 		this.sectorCrossings = session.sectorCrossings;
+		this.timedLaps = session.timedLaps;
 	}
 
 	clearSessionData() {
@@ -613,6 +621,7 @@ export class TelemetryEngine {
 		this.normalizedCacheOrder = [];
 		this.estimatedLapLengthMeters = 5000;
 		this.sectorCrossings = {};
+		this.timedLaps = {};
 	}
 
 	dispose() {
@@ -908,17 +917,17 @@ export class TelemetryEngine {
 		return Number.isNaN(value) ? null : value;
 	}
 
-	private getOfficialQualifyingBestLap(driverId: string): number | null {
+	private get isQualifying(): boolean {
 		const sessionType = this.metadata?.session_info?.type?.toLowerCase() ?? "";
 		const sessionCode =
 			(
 				this.metadata?.session_info as { session_code?: string } | undefined
 			)?.session_code?.toLowerCase() ?? "";
-		const isQualifying =
-			sessionType.includes("qual") ||
-			sessionCode === "q" ||
-			sessionCode === "sq";
-		if (!isQualifying) return null;
+		return sessionType.includes("qual") || sessionCode === "q" || sessionCode === "sq";
+	}
+
+	private getOfficialQualifyingBestLap(driverId: string): number | null {
+		if (!this.isQualifying) return null;
 
 		const q = this.metadata?.qualifying?.[driverId];
 		if (!q) return null;

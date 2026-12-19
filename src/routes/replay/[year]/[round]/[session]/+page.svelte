@@ -125,7 +125,7 @@
 						drivers={view.leaderboard}
 						focusedDriver={view.focusedDriver}
 						sessionMode={view.sessionMode}
-						qualiTimes={view.qualiTimes}
+						qualiBoard={view.qualiBoard}
 						onSelect={view.focus}
 					/>
 				</div>

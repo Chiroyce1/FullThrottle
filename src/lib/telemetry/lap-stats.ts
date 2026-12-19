@@ -2,6 +2,10 @@ import type { TelemetryRow, TelemetryMeta, ValidLap } from "$lib/types";
 
 export interface DriverLapStats {
 	lastLapTimes: Float32Array;
+	/** 1 where the last lap's time was deleted by race control. */
+	lastLapDeleted: Uint8Array;
+	/** The lap whose sectors are shown (0 for none). */
+	sectorLaps: Int16Array;
 	bestLapTimes: Float32Array;
 	lapStartTimes: Float32Array;
 	sector1States: Int8Array;
@@ -12,6 +16,18 @@ export interface DriverLapStats {
 	sector3Times: Float32Array;
 }
 
+/** A lap with a time, placed on the session clock (from the telemetry). */
+export interface TimedLap {
+	lap: number;
+	start: number;
+	end: number;
+	lapTime: number;
+	/** NaN where a sector has no time (out-laps). */
+	sectors: [number, number, number];
+	deleted: boolean;
+	miniSectors?: string[];
+}
+
 export interface LapCompletionEvent {
 	time: number;
 	duration: number;
@@ -20,6 +36,8 @@ export interface LapCompletionEvent {
 function allocateDriverArrays(count: number): DriverLapStats {
 	return {
 		lastLapTimes: new Float32Array(count).fill(Number.NaN),
+		lastLapDeleted: new Uint8Array(count),
+		sectorLaps: new Int16Array(count),
 		bestLapTimes: new Float32Array(count).fill(Number.NaN),
 		lapStartTimes: new Float32Array(count).fill(Number.NaN),
 		sector1States: new Int8Array(count).fill(0),
@@ -39,6 +57,7 @@ export function computeLapStats(
 	lapCompletionEvents: LapCompletionEvent[];
 	sessionBestLap: number;
 	sectorCrossings: Record<string, Float32Array>;
+	timedLaps: Record<string, TimedLap[]>;
 } {
 	const lapStats: Record<string, DriverLapStats> = {};
 	const lapCompletionEvents: LapCompletionEvent[] = [];
@@ -79,13 +98,17 @@ export function computeLapStats(
 			const s2 = vLap.sector2;
 			const s3 = vLap.sector3;
 			const lapStart = anchors[vLap.lap_number];
-			if (lapStart === undefined) continue;
+			// Deleted laps count for no bests.
+			if (lapStart === undefined || vLap.deleted) continue;
 
-			sectorEvents.push(
+			// Out-laps have no first sector time: skip sectors without a time,
+			// or a null would count as a 0 s best.
+			const events: SectorEvent[] = [
 				{ id, lap: vLap.lap_number, timeAbs: lapStart + s1, part: 1, duration: s1 },
 				{ id, lap: vLap.lap_number, timeAbs: lapStart + s1 + s2, part: 2, duration: s2 },
 				{ id, lap: vLap.lap_number, timeAbs: lapStart + s1 + s2 + s3, part: 3, duration: s3 },
-			);
+			];
+			sectorEvents.push(...events.filter((ev) => Number.isFinite(ev.timeAbs) && Number.isFinite(ev.duration)));
 		}
 	}
 
@@ -160,6 +183,7 @@ export function computeLapStats(
 		let currentLap = 0;
 		let lapStart = Number.NaN;
 		let lastLapTime = Number.NaN;
+		let lastLapDeleted = 0;
 
 		for (let i = 0; i < count; i++) {
 			const row = trace[i];
@@ -168,6 +192,7 @@ export function computeLapStats(
 
 			if (lap === undefined || time === undefined) {
 				stats.lastLapTimes[i] = lastLapTime;
+				stats.lastLapDeleted[i] = lastLapDeleted;
 				stats.bestLapTimes[i] = driverBestLap !== Infinity ? driverBestLap : Number.NaN;
 				continue;
 			}
@@ -180,13 +205,17 @@ export function computeLapStats(
 					const completedVLap = vLapsMap.get(currentLap);
 					if (completedVLap) {
 						lastLapTime = completedVLap.lap_time;
-						if (lastLapTime < driverBestLap) driverBestLap = lastLapTime;
-						if (lastLapTime < sessionBestLap) sessionBestLap = lastLapTime;
+						lastLapDeleted = completedVLap.deleted ? 1 : 0;
+						if (!completedVLap.deleted) {
+							if (lastLapTime < driverBestLap) driverBestLap = lastLapTime;
+							if (lastLapTime < sessionBestLap) sessionBestLap = lastLapTime;
+						}
 						lapCompletionEvents.push({ time, duration: driverBestLap });
 					} else {
 						const duration = time - lapStart;
 						if (duration > 20 && duration < 300) {
 							lastLapTime = duration;
+							lastLapDeleted = 0;
 							if (duration < driverBestLap) driverBestLap = duration;
 							if (duration < sessionBestLap) sessionBestLap = duration;
 							lapCompletionEvents.push({ time, duration: driverBestLap });
@@ -207,7 +236,11 @@ export function computeLapStats(
 				let currentS3Time = Number.NaN;
 
 				const vLap = vLapsMap.get(currentLap);
-				const states = sectorStatesByLap[id]?.[currentLap];
+				// Deleted laps set no bests: their sectors show yellow.
+				const statesOf = (lap: number) =>
+					sectorStatesByLap[id]?.[lap] ?? (vLapsMap.get(lap)?.deleted ? { 1: 1, 2: 1, 3: 1 } : undefined);
+				const states = statesOf(currentLap);
+				let sectorLap = 0;
 
 				if (vLap && states) {
 					const elapsed = time - lapStart;
@@ -215,17 +248,19 @@ export function computeLapStats(
 					if (elapsed < vLap.sector1) {
 						const prevVLap = vLapsMap.get(currentLap - 1);
 						if (prevVLap) {
+							sectorLap = currentLap - 1;
 							currentS1Time = prevVLap.sector1;
 							currentS2Time = prevVLap.sector2;
 							currentS3Time = prevVLap.sector3;
 						}
-						const prevStates = sectorStatesByLap[id]?.[currentLap - 1];
+						const prevStates = statesOf(currentLap - 1);
 						if (prevStates) {
 							currentS1State = prevStates[1] || 0;
 							currentS2State = prevStates[2] || 0;
 							currentS3State = prevStates[3] || 0;
 						}
 					} else {
+						sectorLap = currentLap;
 						currentS1State = states[1] || 0;
 						currentS1Time = vLap.sector1;
 						if (elapsed >= vLap.sector1 + vLap.sector2) {
@@ -239,6 +274,7 @@ export function computeLapStats(
 					}
 				}
 
+				stats.sectorLaps[i] = sectorLap;
 				stats.sector1States[i] = currentS1State;
 				stats.sector2States[i] = currentS2State;
 				stats.sector3States[i] = currentS3State;
@@ -248,11 +284,13 @@ export function computeLapStats(
 			}
 
 			stats.lastLapTimes[i] = lastLapTime;
+			stats.lastLapDeleted[i] = lastLapDeleted;
 			stats.bestLapTimes[i] = driverBestLap !== Infinity ? driverBestLap : Number.NaN;
 		}
 
 		lapStats[id] = stats;
 	}
+
 
 	lapCompletionEvents.sort((a, b) => a.time - b.time);
 	let rollingBest = Infinity;
@@ -261,7 +299,27 @@ export function computeLapStats(
 		lapCompletionEvents[i].duration = rollingBest;
 	}
 
-	return { lapStats, lapCompletionEvents, sessionBestLap, sectorCrossings };
+	const timedLaps: Record<string, TimedLap[]> = {};
+	for (const id of Object.keys(grouped)) {
+		timedLaps[id] = (vLapsMeta[id] ?? [])
+			.filter((v) => driverLapAnchors[id]?.[v.lap_number] !== undefined && Number.isFinite(v.lap_time))
+			.map((v) => {
+				const start = driverLapAnchors[id][v.lap_number];
+				const finite = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? x : Number.NaN);
+				return {
+					lap: v.lap_number,
+					start,
+					end: start + v.lap_time,
+					lapTime: v.lap_time,
+					sectors: [finite(v.sector1), finite(v.sector2), finite(v.sector3)] as [number, number, number],
+					deleted: v.deleted === true,
+					miniSectors: v.mini_sectors,
+				};
+			})
+			.sort((a, b) => a.end - b.end);
+	}
+
+	return { lapStats, lapCompletionEvents, sessionBestLap, sectorCrossings, timedLaps };
 }
 
 export function buildLapIndex(
