@@ -1,0 +1,51 @@
+name: Backfill session data
+
+# Fills enrichments (timing details, official results, weather) into the
+# session JSONs already on Hugging Face, and commits the changed files there.
+# Run by hand from the Actions tab; a dry run first lists what would change.
+
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: "Seasons, space-separated"
+        required: true
+        default: "2025 2026"
+      dry_run:
+        description: "Dry run: list the changes, commit nothing"
+        type: boolean
+        default: true
+
+concurrency:
+  group: hf-dataset
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r ingest/requirements.txt
+
+      - name: Run pipeline tests
+        run: python -m unittest discover ingest
+
+      - name: Backfill and commit to Hugging Face
+        working-directory: ingest
+        env:
+          HF_TOKEN: ${{ secrets.HF_WRITE_KEY || secrets.HF_TOKEN }}
+          HF_REPO: "${{ secrets.HF_REPO || 'fullthrottlef1/fullthrottle' }}"
+          YEARS: ${{ inputs.years }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=""
+          for y in $YEARS; do ARGS="$ARGS --year $y"; done
+          if [ "$DRY_RUN" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          python backfill_hf.py $ARGS

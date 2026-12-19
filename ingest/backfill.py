@@ -22,8 +22,11 @@ import fastf1
 from enrichments.weather import add_weather
 from enrichments.results import add_results
 from enrichments.official import add_official_results, fetch_official_results
+from enrichments.timing import add_timing, parse_date, telemetry_lap_starts
 from results_pending import needs_official
 from openf1.client import OpenF1Client
+from openf1.constants import OPENF1_BASE, get_session_code
+from openf1.meeting import fetch_meeting_and_sessions
 
 RD_PATTERN = re.compile(r"f1_(\d+)_rd(\d+)_([a-z0-9]+)\.json$")
 TEST_PATTERN = re.compile(r"f1_(\d+)_test(\d+)_(day\d+)\.json$")
@@ -50,10 +53,54 @@ def load_for_session(info):
     return fastf1.get_session(info["year"], info["round"], info["code"].upper())
 
 
+def needs_timing(meta):
+    return "timing" not in (meta.get("ingest") or {}).get("enrichments", [])
+
+
+def session_parquet(path):
+    """The session's Parquet: beside the JSON, else read from Hugging Face
+    (CI has only the JSONs; pyarrow reads just the columns it needs)."""
+    local = path[: -len(".json")] + ".parquet"
+    if os.path.exists(local):
+        return local
+    from huggingface_hub import HfFileSystem
+
+    repo = os.getenv("HF_REPO") or "fullthrottlef1/fullthrottle"
+    year = os.path.basename(os.path.dirname(path))
+    return HfFileSystem().open(f"datasets/{repo}/{year}/{os.path.basename(local)}", "rb")
+
+
+def fill_timing(client, info, meta, meetings, path):
+    """Mini-sectors, deleted laps and qualifying phases from OpenF1."""
+    key = (info["year"], info["round"])
+    if key not in meetings:
+        meetings[key] = fetch_meeting_and_sessions(client, info["year"], info["round"])[0]
+    session = next((s for s in meetings[key] if get_session_code(s) == info["code"]), None)
+    if session is None:
+        raise RuntimeError(f"no OpenF1 session for code {info['code']}")
+    params = {"session_key": session["session_key"]}
+    laps = client.get(f"{OPENF1_BASE}/laps", params=params) or []
+    race_control = client.get(f"{OPENF1_BASE}/race_control", params=params) or []
+    if not laps:
+        # A gap in OpenF1's data (Baku 2025 qualifying): retried next run, not a failure.
+        return False
+    add_timing(
+        meta,
+        laps,
+        race_control,
+        parse_date(session["date_start"]),
+        session.get("gmt_offset"),
+        lap_starts=lambda: telemetry_lap_starts(session_parquet(path)),
+        session_code=info["code"],
+    )
+    return True
+
+
 def backfill_all(data_dir, force=False, dry_run=False, year=None, rounds=None):
     files = sorted(f for f in os.listdir(data_dir) if f.endswith(".json"))
     filled, skipped, failed = 0, 0, 0
     client = OpenF1Client()
+    meetings = {}
 
     for fname in files:
         info = parse_filename(fname)
@@ -81,6 +128,23 @@ def backfill_all(data_dir, force=False, dry_run=False, year=None, rounds=None):
                     filled += 1
                 else:
                     print(f"{fname}: official results not published yet")
+
+        # Timing details from OpenF1 (not for pre-season tests).
+        if "round" in info and (force or needs_timing(meta)):
+            if dry_run:
+                print(f"would fill {fname}: timing")
+            else:
+                try:
+                    if fill_timing(client, info, meta, meetings, path):
+                        with open(path, "w") as f:
+                            json.dump(meta, f, indent=4)
+                        print(f"fill {fname}: timing")
+                        filled += 1
+                    else:
+                        print(f"{fname}: timing skipped, OpenF1 has no laps")
+                except Exception as err:
+                    print(f"{fname}: timing FAILED: {err}")
+                    failed += 1
 
         # Each writer overwrites its own block, so skipping files that
         # already have both blocks is purely a speed shortcut.

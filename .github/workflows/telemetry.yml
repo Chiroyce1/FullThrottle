@@ -20,6 +20,11 @@ on:
         required: false
         default: "all"
 
+# One writer to the Hugging Face dataset at a time (see backfill.yml).
+concurrency:
+  group: hf-dataset
+  cancel-in-progress: false
+
 jobs:
   run-pipeline:
     runs-on: ubuntu-latest

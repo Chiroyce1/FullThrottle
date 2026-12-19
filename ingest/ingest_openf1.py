@@ -20,6 +20,7 @@ from schedule_utils import started_rounds
 from openf1.constants import OPENF1_BASE, TYPE_MAP, ESSENTIAL_COLUMNS, get_session_code
 from openf1.client import OpenF1Client
 from enrichments.official import fetch_official_results
+from enrichments.timing import add_timing
 from openf1.meeting import fetch_meeting_and_sessions, fetch_year_schedule
 from openf1.telemetry import build_driver_telemetry, build_track_status_timeline
 from openf1.formatter import (
@@ -178,6 +179,7 @@ def ingest_session(
         "drivers": metadata_drivers,
         "session_results": classification
     }
+    add_timing(metadata, laps_raw, race_control_raw, session_start, session_obj.get("gmt_offset"))
 
     # 7. Basic data sanity checks
     if len(final_df) == 0:
