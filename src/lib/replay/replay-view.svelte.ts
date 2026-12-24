@@ -252,9 +252,17 @@ export class ReplayView {
 	};
 
 	// ── Focused driver ──────────────────────────────────────────────────
-	readonly nearby = $derived.by(() =>
-		getFocusedNearbyDrivers(this.leaderboard, this.focusedDriver),
+	/** Races and sprints: the focused car has stopped for good (see retirementTime). */
+	readonly focusedRetired = $derived.by(
+		() => this.sessionMode === "race" && this.focusedTelemetry?.position === 0,
 	);
+
+	readonly nearby = $derived.by(() => {
+		if (this.focusedRetired) return { ahead: null, behind: null };
+		const running =
+			this.sessionMode === "race" ? this.leaderboard.filter((e) => e.row.position !== 0) : this.leaderboard;
+		return getFocusedNearbyDrivers(running, this.focusedDriver);
+	});
 
 	// getFrame() mutates frame rows in place for performance, so shallow-copy
 	// to give Svelte a new reference each commit (~30 Hz after throttling).

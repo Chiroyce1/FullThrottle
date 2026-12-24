@@ -35,6 +35,23 @@ class TestQualifyingPhases(unittest.TestCase):
         add_official_results(meta, SAO_PAULO_Q)
         self.assertEqual(meta["qualifying"]["1"]["q1"], 1.0)
 
+    def test_existing_classification_takes_the_official_order(self):
+        # Azerbaijan 2026 as FastF1 saved it, and Jolpica's final result.
+        meta = {
+            "session_results": [{"driver": n, "position": p, "laps": 51} for n, p in (("5", "13.0"), ("81", "14.0"), ("11", "15.0"))],
+            "drivers": {"5": {"pos": 13, "grid": -1}, "81": {"pos": 14, "grid": -1}, "11": {"pos": 15, "grid": -1}},
+        }
+        self.assertTrue(needs_official(meta, "r"))
+        add_official_results(meta, [
+            {"number": "81", "position": "13", "grid": "3"},
+            {"number": "11", "position": "14", "grid": "20"},
+            {"number": "5", "position": "15", "grid": "17"},
+        ])
+        self.assertEqual([(r["driver"], r["position"], r["laps"]) for r in meta["session_results"]],
+                         [("81", "13.0", 51), ("11", "14.0", 51), ("5", "15.0", 51)])
+        self.assertEqual(meta["drivers"]["5"], {"pos": 15, "grid": 17})
+        self.assertFalse(needs_official(meta, "r"))
+
 
 if __name__ == "__main__":
     unittest.main()

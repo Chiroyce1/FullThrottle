@@ -93,7 +93,7 @@
 		const { row, meta } = entry;
 		if (isQualifying) return liveQualifying ? index + 1 : meta?.pos && meta.pos > 0 ? meta.pos : index + 1;
 		if (!isRace) return index + 1;
-		return row.position ?? meta?.pos ?? "–";
+		return row.position === 0 ? "–" : (row.position ?? meta?.pos ?? "–");
 	}
 
 	function name(entry: LeaderboardEntry) {

@@ -18,7 +18,7 @@ import { computeLapStats, buildLapIndex } from "$lib/telemetry/lap-stats";
 import type { DriverLapStats, LapCompletionEvent, TimedLap } from "$lib/telemetry/lap-stats";
 import { applyDynamicNeighborGaps, estimateLapLengthMeters } from "$lib/telemetry/gaps";
 import { downsampleTraces } from "$lib/telemetry/downsample";
-import { classifiedLaps, raceLaps, relabelLaps } from "$lib/telemetry/race-laps";
+import { classifiedLaps, raceLaps, relabelLaps, retirementTime, fillLastPosition } from "$lib/telemetry/race-laps";
 import { getParquetRuntime } from "$lib/parquet";
 import { fetchBytes, type CacheStatus } from "$lib/data-cache";
 import { statusTimeline } from "$lib/telemetry/track-status";
@@ -124,6 +124,7 @@ interface LoadedSession {
 	lapIndex: Record<string, Record<number, [number, number]>>;
 	estimatedLapLengthMeters: number;
 	sectorCrossings: Record<string, Float32Array>;
+	retiredAt: Record<string, number>;
 	timedLaps: Record<string, TimedLap[]>;
 }
 let lastSession: LoadedSession | null = null;
@@ -173,6 +174,8 @@ export class TelemetryEngine {
 	private normalizedCacheOrder: string[] = [];
 	private estimatedLapLengthMeters = 5000;
 	private sectorCrossings: Record<string, Float32Array> = {};
+	/** When each retired car stopped, by driver (races and sprints). */
+	private retiredAt: Record<string, number> = {};
 	/** Each driver's laps with a time, on the session clock, in order of finishing. */
 	timedLaps: Record<string, TimedLap[]> = $state.raw({});
 
@@ -395,6 +398,13 @@ export class TelemetryEngine {
 			this.frameSources = {};
 			this.firstValidCoordinateIndex = this.buildFirstValidCoordinateIndex(downsampledGrouped);
 			this.sectorCrossings = sectorCrossings;
+			this.retiredAt = {};
+			for (const id of this.uniqueDrivers) {
+				const at = retirementTime(downsampledGrouped[id], this.metadata, id);
+				if (at === null) continue;
+				this.retiredAt[id] = at;
+				fillLastPosition(downsampledGrouped[id], this.metadata?.drivers?.[id]?.grid);
+			}
 
 			const timelineId = winner || (this.uniqueDrivers[0] ?? "");
 			if (timelineId && downsampledGrouped[timelineId]) {
@@ -524,6 +534,8 @@ export class TelemetryEngine {
 			frameRow.y = y;
 			frameRow.z = z;
 			frameRow.session_time = target;
+			// 0 is how FastF1 marks a retired car; OpenF1 keeps its last position.
+			frameRow.position = target > this.retiredAt[id] ? 0 : row.position;
 			frameRow._cached_last_lap = lastLap;
 			frameRow._last_lap_deleted = stats ? stats.lastLapDeleted[c] === 1 : false;
 			frameRow._sector_lap = stats ? stats.sectorLaps[c] : 0;
@@ -570,6 +582,7 @@ export class TelemetryEngine {
 			lapIndex: this.lapIndex,
 			estimatedLapLengthMeters: this.estimatedLapLengthMeters,
 			sectorCrossings: this.sectorCrossings,
+			retiredAt: this.retiredAt,
 			timedLaps: this.timedLaps,
 		};
 	}
@@ -592,6 +605,7 @@ export class TelemetryEngine {
 		this.lapIndex = session.lapIndex;
 		this.estimatedLapLengthMeters = session.estimatedLapLengthMeters;
 		this.sectorCrossings = session.sectorCrossings;
+		this.retiredAt = session.retiredAt;
 		this.timedLaps = session.timedLaps;
 	}
 
@@ -621,6 +635,7 @@ export class TelemetryEngine {
 		this.normalizedCacheOrder = [];
 		this.estimatedLapLengthMeters = 5000;
 		this.sectorCrossings = {};
+		this.retiredAt = {};
 		this.timedLaps = {};
 	}
 

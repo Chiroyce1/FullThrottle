@@ -62,7 +62,7 @@
 	</div>
 
 	<div class="grid grid-cols-3 gap-x-3 gap-y-2 px-4 py-2.5">
-		{@render stat("Position", position ? `P${position}` : "–")}
+		{@render stat("Position", view.focusedRetired ? "Retired" : position ? `P${position}` : "–")}
 		{@render stat("Lap", `${t?.lap_number || view.leaderLap}`)}
 		<div class="min-w-0">
 			<div class="text-2xs text-muted-foreground">Tyre</div>
@@ -71,7 +71,7 @@
 				{#if tyreLife !== undefined}{tyreLife} {tyreLife === 1 ? "lap" : "laps"}{/if}
 			</div>
 		</div>
-		{@render stat("Ahead", ahead ? `${ahead.tla}${gap(ahead.gapToFocused)}` : "Leader", ahead ? `color: ${ahead.color}` : "")}
+		{@render stat("Ahead", ahead ? `${ahead.tla}${gap(ahead.gapToFocused)}` : view.focusedRetired ? "–" : "Leader", ahead ? `color: ${ahead.color}` : "")}
 		{@render stat("Behind", behind ? `${behind.tla}${gap(behind.gapToFocused)}` : "–", behind ? `color: ${behind.color}` : "")}
 		{@render stat("Best", formatLapTime(best), t?._is_purple ? "color: var(--color-violet-500)" : "")}
 	</div>

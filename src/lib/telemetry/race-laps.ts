@@ -38,6 +38,35 @@ export function raceLaps(meta: TelemetryMeta | null | undefined): number | null 
 }
 
 /**
+ * When a retired (or non-starting) car stopped for good in a race or sprint, or null
+ * if it was still running at the end. OpenF1 keeps sending samples, with a position,
+ * for a parked car; FastF1's just end.
+ */
+export function retirementTime(
+	trace: Pick<TelemetryRow, "session_time" | "speed">[],
+	meta: TelemetryMeta | null | undefined,
+	driverId: string,
+): number | null {
+	if (!isRace(meta)) return null;
+	const status = meta?.session_results?.find((r: ClassificationEntry) => r.driver === driverId)?.status;
+	if (status !== "Retired" && status !== "Did not start") return null;
+	for (let i = trace.length - 1; i >= 0; i--) if (trace[i].speed > 0) return trace[i].session_time;
+	return trace[0]?.session_time ?? null;
+}
+
+/**
+ * FastF1 gives a retired car position 0 for its whole last lap, while it is still
+ * running. Fills those in place with the position before it (the grid slot on lap 1).
+ */
+export function fillLastPosition(trace: Pick<TelemetryRow, "position">[], grid: number | null | undefined): void {
+	let last = grid && grid > 0 ? grid : 0;
+	for (const row of trace) {
+		if (row.position) last = row.position;
+		else row.position = last;
+	}
+}
+
+/**
  * Relabels a driver's samples (sorted by session_time) in place: before lap
  * 1's start → BEFORE_START_LAP; after the classified last lap ends →
  * that lap + 1, the run back after the flag.

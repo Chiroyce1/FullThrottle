@@ -40,9 +40,16 @@ def add_official_results(meta: dict, results: list) -> bool:
     and qualifying's Q1/Q2/Q3 times. False if no results."""
     if not results:
         return False
-    # An existing classification (FastF1's format) is kept as it is.
+    # An existing classification (FastF1's format, "13.0") keeps its details but
+    # takes the official order, so it agrees with the drivers' positions below.
     if not meta.get("session_results"):
         meta["session_results"] = build_classification(results)
+    else:
+        official = {str(res.get("number")): res.get("position") for res in results}
+        for row in meta["session_results"]:
+            if official.get(row["driver"]):
+                row["position"] = str(float(official[row["driver"]]))
+        meta["session_results"].sort(key=lambda row: float(row.get("position") or "inf"))
     if "Q1" in results[0] and not meta.get("qualifying"):
         meta["qualifying"] = {
             str(res.get("number")): {k.lower(): lap_seconds(res.get(k)) for k in ("Q1", "Q2", "Q3")}

@@ -22,6 +22,7 @@ from openf1.client import OpenF1Client
 from enrichments.official import fetch_official_results
 from enrichments.timing import add_timing
 from openf1.meeting import fetch_meeting_and_sessions, fetch_year_schedule
+from openf1.stints import align_to_pit_stops
 from openf1.telemetry import build_driver_telemetry, build_track_status_timeline
 from openf1.formatter import (
     build_driver_metadata,
@@ -76,6 +77,9 @@ def ingest_session(
 
     stints_raw = client.get(f"{OPENF1_BASE}/stints", params={"session_key": session_key}) or []
     stints_df = pd.DataFrame(stints_raw)
+    if session_code in ("r", "s"):
+        pits_raw = client.get(f"{OPENF1_BASE}/pit", params={"session_key": session_key}) or []
+        stints_df = align_to_pit_stops(stints_df, pd.DataFrame(pits_raw), laps_df)
 
     intervals_raw = client.get(f"{OPENF1_BASE}/intervals", params={"session_key": session_key}) or []
     intervals_df = pd.DataFrame(intervals_raw)

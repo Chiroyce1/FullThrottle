@@ -35,6 +35,8 @@ class TestResultsPending(unittest.TestCase):
         self.assertFalse(needs_official(SAVED["f1_2026_rd23_q"], "q"))
         # A race with results but no grid still needs Jolpica's grid.
         self.assertTrue(needs_official({"session_results": [{"driver": "3"}], "drivers": {"3": {"grid": 0}}}, "r"))
+        # FastF1 saves an unknown grid as -1 (China and Azerbaijan 2026).
+        self.assertTrue(needs_official({"session_results": [{"driver": "3"}], "drivers": {"3": {"grid": -1}}}, "r"))
         self.assertFalse(needs_official({"session_results": [{"driver": "3"}], "drivers": {"3": {"grid": 4}}}, "r"))
         self.assertFalse(needs_official({}, "fp1"))
         # Qualifying saved without its Q1/Q2/Q3 times still needs them.

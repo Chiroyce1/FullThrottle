@@ -139,7 +139,8 @@ export function sortLiveLeaderboard(
 		if (posA === 0 && posB !== 0) return 1;
 		if (posB === 0 && posA !== 0) return -1;
 		if (posA !== posB) return posA - posB;
-		return 0;
+		// Retired cars (both 0): the one that got furthest is highest, as in the results.
+		return b.row.lap_number - a.row.lap_number || b.row.distance - a.row.distance;
 	});
 }
 

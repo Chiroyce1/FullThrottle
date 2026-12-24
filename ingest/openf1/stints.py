@@ -7,6 +7,33 @@ def _int(value, default: int) -> int:
     return default if value is None or pd.isna(value) else int(value)
 
 
+def align_to_pit_stops(stints: pd.DataFrame, pits: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
+    """Moves each driver's stint boundaries to their pit stops.
+
+    OpenF1's stints sometimes switch tyres on the wrong lap (Lawson, Abu Dhabi
+    2026: lap 1, but he stopped on lap 22). Its pit records can be wrong too
+    (Gasly, Australia 2026: lap 46, really 11), so they're only used when each
+    is followed by an out-lap. A driver whose stops and tyre changes don't pair
+    up is left alone, such as after a drive-through or a stop to retire.
+    """
+    if stints.empty or not {"lap_number", "lane_duration"} <= set(pits) or "is_pit_out_lap" not in laps:
+        return stints
+    # No lane time means it wasn't a stop: Mexico 2026 lists the start that way.
+    stops = pits.dropna(subset=["lap_number", "lane_duration"])
+    out_laps = laps[laps["is_pit_out_lap"].eq(True)]
+    fixed = stints.copy()
+    for driver, own in stints.groupby("driver_number"):
+        order = own.sort_values("stint_number").index
+        stop_laps = sorted(stops.loc[stops["driver_number"] == driver, "lap_number"].astype(int).unique())
+        outs = set(out_laps.loc[out_laps["driver_number"] == driver, "lap_number"])
+        if len(stop_laps) != len(order) - 1 or not all(lap + 1 in outs for lap in stop_laps):
+            continue
+        for before, after, lap in zip(order, order[1:], stop_laps):
+            fixed.loc[before, "lap_end"] = lap
+            fixed.loc[after, "lap_start"] = lap + 1
+    return fixed
+
+
 def stint_for_lap(driver_stints: pd.DataFrame, lap: int) -> tuple[int, str, int]:
     """(stint number, compound, tyre life) for `lap` from one driver's stints.
 

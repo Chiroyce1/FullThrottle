@@ -33,7 +33,7 @@ def needs_official(meta: dict, session_code: str) -> bool:
     if session_code == "q" and not meta.get("qualifying"):
         return True
     drivers = meta.get("drivers", {}).values()
-    return session_code in ("r", "s") and all(not d.get("grid") for d in drivers)
+    return session_code in ("r", "s") and all((d.get("grid") or 0) <= 0 for d in drivers)
 
 
 def recent_result_sessions(races, processed, year, now_utc, days=RECENT_DAYS) -> list[tuple[str, str]]:
